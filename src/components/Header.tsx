@@ -8,7 +8,7 @@ interface HeaderProps {
   lastUpdated: string;
   /** 새로고침 버튼 클릭 시 호출. 시세 재조회 트리거 */
   onRefresh: () => void;
-  /** true면 API 대신 참고용 mock 데이터 표시 중 */
+  /** true면 서버가 기본값/시뮬레이션 데이터를 사용한 경우 */
   isFallbackData?: boolean;
 }
 

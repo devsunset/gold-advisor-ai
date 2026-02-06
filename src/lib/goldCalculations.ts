@@ -11,9 +11,13 @@ export const DOMESTIC_PREMIUM = 0.015; // 1.5% 국내 프리미엄
 export interface GoldPrice {
   date: string;
   internationalPrice: number; // XAU/USD (1oz)
+  /** 국제금 일별 종가 USD/oz (차트 국제금 라인용, 환산 없이 달러 그대로) */
+  internationalPriceUsdOz?: number;
   exchangeRate: number; // KRW/USD
   /** 국제 스팟 기준 1g 원화 가격 (프리미엄 제외) */
   spotPricePerGramKRW?: number;
+  /** 국내 함축 프리미엄 비율 (예: 0.015 = 1.5%), API에서 계산해 내려줌 */
+  domesticPremium?: number;
   domesticPrice1g: number; // 원화 1g 가격
   domesticPrice375g: number; // 원화 3.75g (1돈) 가격
 }
@@ -23,6 +27,8 @@ export interface DataSourceInfo {
   goldPrice: 'default' | 'metals.live' | string;
   exchangeRate: 'default' | 'open.er-api' | string;
   history: 'simulated' | 'actual' | string;
+  /** 국내 1돈 시세 네이버 등 실거래 반영 시 */
+  domesticOverride?: string;
 }
 
 export interface MarketData {
@@ -34,6 +40,8 @@ export interface MarketData {
   ma20: number;
   recommendation: 'buy' | 'hold' | 'sell';
   predictedPrice: number;
+  /** 내일 예상 3.75g(1돈) 가격 */
+  predictedPrice375g?: number;
   predictedChangePercent: number;
   predictedSeries?: (number | null)[];
   source?: DataSourceInfo;

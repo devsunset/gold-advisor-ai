@@ -1,48 +1,105 @@
 /**
  * 7일 금 시세 추이 라인 차트
- * - 1g 가격선, MA5, MA20(실제로는 7일 데이터이므로 MA7) 표시
- * - Recharts LineChart 사용, 툴팁에서 원화 포맷
+ * - 국내 1g(원화), 국제금(USD/oz) 라인, MA5, MA20 (상단 4번째 패널과 범례 통일)
+ * - 단일 Y축(원화 축): 국제금은 금일 환율로 원/g 환산해 표시 (환율은 고정)
  */
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend } from 'recharts';
-import { GoldPrice, formatKRW, calculateMA } from '@/lib/goldCalculations';
+import { GoldPrice, formatKRW, calculateMA, OUNCE_TO_GRAM } from '@/lib/goldCalculations';
 
 interface GoldPriceChartProps {
   /** 일자별 금 시세 배열 (최근 7일 등) */
   data: GoldPrice[];
   /** 예측 시세 시계열 (동일 길이, 없으면 null) */
   predictedSeries?: (number | null)[];
+  /** 내일 예상 1g 가격 (차트에 '내일' 포인트로 표시) */
+  predictedPrice?: number;
+  /** 현재 1g 가격 (내일 포인트에서 실제시세선 연장용) */
+  currentPrice1g?: number;
+  /** 현재 국제금 USD/oz (내일 포인트에서 국제금 라인 연장용) */
+  currentInternationalUsdOz?: number;
+  /** 금일 환율(KRW/USD) (국제금 USD→원화 환산용, 전 구간에 동일 적용) */
+  currentExchangeRate?: number;
 }
 
+type ChartPoint = {
+  date: string;
+  실제시세: number | null;
+  국제금환산: number | null;
+  /** 툴팁에서 "원본 $X,XXX" 표시용 (차트 라인에는 미사용) */
+  국제금USD?: number | null;
+  예측시세: number | null;
+  MA5: number | null;
+  MA20: number | null;
+};
+
 /**
- * data를 차트용으로 변환: 날짜(MM-DD), 1g 가격, MA5, MA20(또는 MA7).
- * 각 시점까지의 가격만 사용해 MA를 계산하므로 인덱스 4 이상에서만 MA5, 6 이상에서 MA20 표시.
+ * data를 차트용으로 변환: 날짜(MM-DD), 국내 1g, 국제금 USD/oz, MA5, MA20.
+ * predictedPrice가 있으면 '내일' 포인트를 추가해 예측 시세선을 연장한다.
  */
-export function GoldPriceChart({ data, predictedSeries }: GoldPriceChartProps) {
-  const chartData = data.map((item, index) => {
+export function GoldPriceChart({ data, predictedSeries, predictedPrice, currentPrice1g, currentInternationalUsdOz, currentExchangeRate }: GoldPriceChartProps) {
+  const fx = currentExchangeRate ?? data[data.length - 1]?.exchangeRate;
+
+  const baseData: ChartPoint[] = data.map((item, index) => {
     const prices = data.slice(0, index + 1).map(p => p.domesticPrice1g);
+    const intlUsd = item.internationalPriceUsdOz ?? null;
+    const intlKrw1g = fx != null && intlUsd != null ? Math.round((intlUsd * fx) / OUNCE_TO_GRAM) : null;
     return {
       date: item.date.slice(5), // YYYY-MM-DD → MM-DD
       실제시세: item.domesticPrice1g,
+      국제금환산: intlKrw1g,
+      국제금USD: intlUsd,
       예측시세: predictedSeries?.[index] ?? null,
       MA5: index >= 4 ? calculateMA(prices, 5) : null,
-      MA20: index >= 6 ? calculateMA(prices, 7) : null, // 7일뿐이면 MA7로 표기
+      MA20: index >= 6 ? calculateMA(prices, 7) : null, // 7일 데이터면 7일 이평, 범례는 MA20(4번째 패널과 통일)
     };
   });
 
+  const chartData: ChartPoint[] =
+    predictedPrice != null && currentPrice1g != null
+      ? [
+          ...baseData,
+          {
+            date: '내일',
+            실제시세: currentPrice1g,
+            국제금환산: fx != null && currentInternationalUsdOz != null ? Math.round((currentInternationalUsdOz * fx) / OUNCE_TO_GRAM) : null,
+            국제금USD: currentInternationalUsdOz ?? null,
+            예측시세: predictedPrice,
+            MA5: null,
+            MA20: null,
+          },
+        ]
+      : baseData;
+
+  /** 달러 포맷 (USD/oz, 툴팁 원본 표시용) */
+  const formatUSD = (v: number) => `$${v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
   /**
-   * Recharts Tooltip용 커스텀 컴포넌트.
-   * active·payload·label 사용해 호버 시 날짜와 각 시리즈(가격, MA5, MA20) 값을 원화로 표시.
+   * Recharts Tooltip: 원화 포맷. 국제금 라인일 때는 환산값 + 원본 USD/oz 함께 표시.
    */
-  const CustomTooltip = ({ active, payload, label }: { active?: boolean; payload?: Array<{ name: string; value: number; color?: string }>; label?: string }) => {
+  const CustomTooltip = ({
+    active,
+    payload,
+    label,
+  }: {
+    active?: boolean;
+    payload?: Array<{ name: string; value?: number; color?: string; dataKey?: string; payload?: ChartPoint }>;
+    label?: string;
+  }) => {
     if (active && payload?.length) {
       return (
         <div className="bg-card border border-border rounded-lg p-3 shadow-lg">
           <p className="text-muted-foreground text-xs mb-2">{label}</p>
-          {payload.map((entry, index) => (
-            <p key={index} className="text-sm font-medium" style={{ color: entry.color }}>
-              {entry.name}: {formatKRW(entry.value)}
-            </p>
-          ))}
+          {payload.map((entry, index) => {
+            if (entry.value == null) return null;
+            const isIntl = entry.dataKey === '국제금환산';
+            const usdOrig = entry.payload?.국제금USD;
+            return (
+              <p key={index} className="text-sm font-medium" style={{ color: entry.color }}>
+                {entry.name}: {formatKRW(entry.value)}
+                {isIntl && usdOrig != null && <span className="text-muted-foreground font-normal"> (원본 {formatUSD(usdOrig)})</span>}
+              </p>
+            );
+          })}
         </div>
       );
     }
@@ -51,7 +108,7 @@ export function GoldPriceChart({ data, predictedSeries }: GoldPriceChartProps) {
 
   return (
     <div className="rounded-xl p-6 bg-card border border-border">
-      <h3 className="text-lg font-semibold text-foreground mb-6">7일 시세 추이 (실제 vs 예측)</h3>
+      <h3 className="text-lg font-semibold text-foreground mb-6">7일 시세 추이 + 내일 예측</h3>
 
       <div className="h-[300px]">
         <ResponsiveContainer width="100%" height="100%">
@@ -76,7 +133,7 @@ export function GoldPriceChart({ data, predictedSeries }: GoldPriceChartProps) {
             <Line
               type="monotone"
               dataKey="실제시세"
-              name="실제시세"
+              name="국내 시세(원/g)"
               stroke="hsl(var(--gold))"
               strokeWidth={3}
               dot={{ fill: 'hsl(var(--gold))', strokeWidth: 2, r: 4 }}
@@ -84,16 +141,28 @@ export function GoldPriceChart({ data, predictedSeries }: GoldPriceChartProps) {
             />
             <Line
               type="monotone"
+              dataKey="국제금환산"
+              name="국제금(원/g)"
+              stroke="hsl(210 70% 48%)"
+              strokeWidth={2}
+              dot={{ fill: 'hsl(210 70% 48%)', strokeWidth: 2, r: 3 }}
+              activeDot={{ r: 5 }}
+              connectNulls
+            />
+            <Line
+              type="monotone"
               dataKey="예측시세"
-              name="예측시세"
+              name="예측 시세(내일)"
               stroke="hsl(var(--chart-ma5))"
               strokeWidth={2}
               strokeDasharray="4 4"
-              dot={false}
+              dot={{ r: 4 }}
+              connectNulls
             />
             <Line
               type="monotone"
               dataKey="MA5"
+              name="MA5 (5일)"
               stroke="hsl(var(--chart-ma5))"
               strokeWidth={2}
               strokeDasharray="5 5"
@@ -102,6 +171,7 @@ export function GoldPriceChart({ data, predictedSeries }: GoldPriceChartProps) {
             <Line
               type="monotone"
               dataKey="MA20"
+              name="MA20 (20일)"
               stroke="hsl(var(--chart-ma20))"
               strokeWidth={2}
               strokeDasharray="5 5"

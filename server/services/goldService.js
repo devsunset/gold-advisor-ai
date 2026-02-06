@@ -1,84 +1,235 @@
 /**
  * 금 시세 조회 및 계산 서비스
- * - 외부 API: 금 가격(XAU/USD), 원/달러 환율
- * - 국내 1g 시세 계산, 이동평균, 매수/관망/매도 추천, 다음 거래일 예상가
+ * - 네이버 금시세 페이지 크롤링: 국제금(GCcv1), 국내금(M04020000)
+ * - 국내 1g 시세는 국내금 페이지 원/g 직접 사용, 국제금은 USD/oz + 환율로 원화 환산
+ * - 일별 시세: m.stock 일별 시세 JSON(/front-api/marketIndex/prices) 파싱 (KRX 종가)
  */
 import fetch from 'node-fetch';
+import https from 'https';
+ 
 
 /** 1 troy oz = 31.1035 g (국제 금 무게 단위) */
 const OUNCE_TO_GRAM = 31.1035;
-/** 국내 프리미엄 1.5% (수급·거래비용 반영) */
-const DOMESTIC_PREMIUM = 0.015;
-/** 외부 API 요청 타임아웃(ms). 초과 시 실패 처리하여 서버 멈춤 방지 */
-const FETCH_TIMEOUT_MS = 6000;
+/** 국내 프리미엄 기본값 (함축 프리미엄 산출 불가 시 사용) */
+const DOMESTIC_PREMIUM_DEFAULT = 0.015;
+/** 외부 API 요청 타임아웃(ms) */
+const FETCH_TIMEOUT_MS = 8000;
 
-const GOLD_API = 'https://api.metals.live/v1/spot/gold';
 const RATE_API = 'https://open.er-api.com/v6/latest/USD';
-const XAU_KRW_CONVERT = 'https://api.exchangerate.host/convert?from=XAU&to=KRW';
+const NAVER_ROOT = 'https://m.stock.naver.com/';
+const FINANCE_ROOT = 'https://finance.naver.com/';
+const COMMON_HEADERS = {
+  'Accept-Language': 'ko-KR,ko;q=0.9,en-US;q=0.6,en;q=0.5',
+  'DNT': '1',
+  'Upgrade-Insecure-Requests': '1',
+  'Cache-Control': 'no-cache',
+  'Pragma': 'no-cache',
+};
+const NAVER_HEADERS = {
+  'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+  'User-Agent': 'Mozilla/5.0 (Linux; Android 10; SM-G975F) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.120 Mobile Safari/537.36',
+  'Referer': NAVER_ROOT,
+  ...COMMON_HEADERS,
+};
+const PC_HEADERS = {
+  'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+  'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+  'Referer': FINANCE_ROOT,
+  ...COMMON_HEADERS,
+};
+
+/** 네이버 국제금 페이지 (뉴욕상품거래소 COMEX 금 선물, USD/oz) */
+const NAVER_INTERNATIONAL_GOLD_URL = 'https://m.stock.naver.com/marketindex/metals/GCcv1';
+/** 네이버 국내금 페이지 (KRX 금시장, 원/g) */
+const NAVER_DOMESTIC_GOLD_URL = 'https://m.stock.naver.com/marketindex/metals/M04020000';
+/** 네이버(m.stock) 일별 시세 JSON API (KRX 금시장 종가) */
+const NAVER_MARKETINDEX_PRICES_URL = 'https://m.stock.naver.com/front-api/marketIndex/prices';
+
 function xauPerOzKrwToPerGram(ozKrw) { return ozKrw / OUNCE_TO_GRAM; }
 
+const httpsAgent = new https.Agent({ keepAlive: true, maxSockets: 10, keepAliveMsecs: 10_000 });
+
+function sleep(ms) {
+  return new Promise((r) => setTimeout(r, ms));
+}
+
 /**
- * 네이버 모바일 금시세 페이지에서 1돈(3.75g) 현재가 스크랩
- * 성공 시 정수(원) 반환, 실패 시 null
+ * 네이버 크롤링 안정화를 위한 fetch 래퍼
+ * - 요청 전 짧은 지연(jitter)로 트래픽 패턴 완화
+ * - 403/429/5xx 에 대해 제한적으로 재시도
  */
-async function fetchNaverDonPrice() {
-  // 1) 추정 JSON API 시도 (구조 변경 가능성 있음)
-  const tryJsonEndpoints = [
-    'https://m.stock.naver.com/api/marketindex/metals/M04020000',
-    'https://m.stock.naver.com/api/marketindex/metals/M04020000/price',
-  ];
-  for (const ep of tryJsonEndpoints) {
-    try {
-      const r = await fetchWithTimeout(ep, { headers: { Accept: 'application/json' } });
-      if (!r.ok) continue;
-      const j = await r.json();
-      // JSON에서 합리적 범위(10만~60만)의 정수값을 탐색
-      const stack = [j];
-      while (stack.length) {
-        const cur = stack.pop();
-        if (cur && typeof cur === 'object') {
-          for (const v of Object.values(cur)) {
-            if (v && typeof v === 'object') stack.push(v);
-            else if (typeof v === 'number') {
-              if (v >= 100000 && v <= 600000) return { price: Math.round(v), method: 'json' };
-            } else if (typeof v === 'string') {
-              const m = v.match(/^([0-9]{1,3}(?:,[0-9]{3})+)$/);
-              if (m) {
-                const n = Number(m[1].replace(/,/g, ''));
-                if (n >= 100000 && n <= 600000) return { price: Math.round(n), method: 'json' };
-              }
-            }
-          }
-        }
-      }
-    } catch {/* ignore and fallback */}
+async function fetchWithTimeoutRetry(url, opts = {}, retries = 2) {
+  const method = (opts.method ?? 'GET').toUpperCase();
+  if (method === 'GET') {
+    // 150~450ms 랜덤 지연 (너무 공격적인 연속 호출 방지)
+    await sleep(150 + Math.floor(Math.random() * 300));
   }
 
-  // 2) HTML 파싱: '현재가' 주변에서 10만~60만 사이 숫자 추출
-  const url = 'https://m.stock.naver.com/marketindex/metals/M04020000';
+  let lastRes = null;
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    const res = await fetchWithTimeout(url, opts);
+    lastRes = res;
+    if (res.ok) return res;
+
+    // 차단/레이트리밋/일시 장애는 재시도
+    const retryable = [403, 429, 500, 502, 503, 504].includes(res.status);
+    if (!retryable || attempt === retries) return res;
+
+    // 백오프 (0.8s, 1.6s, 3.2s ...)
+    const backoff = 800 * Math.pow(2, attempt);
+    await sleep(backoff + Math.floor(Math.random() * 250));
+  }
+  return lastRes;
+}
+
+/**
+ * 네이버(m.stock) 국내금 "일별 시세" JSON → 날짜별 종가(원/g) 추출
+ * - 내부 API: /front-api/marketIndex/prices?category=metals&reutersCode=M04020000&page=1
+ * - 사용자가 보는 일별 시세(예: 231,870 / 235,440 / ...)와 동일한 종가 데이터를 제공한다.
+ * @returns {Promise<Array<{ date: string, price1g: number }>|null>} 과거→최근 순 7일치, null이면 실패
+ */
+async function fetchNaverDomesticGoldDailyPrices() {
   try {
-    const res = await fetchWithTimeout(url, { headers: { 'Accept': 'text/html,application/xhtml+xml,application/xml' } });
+    const url = new URL(NAVER_MARKETINDEX_PRICES_URL);
+    url.searchParams.set('category', 'metals');
+    url.searchParams.set('reutersCode', 'M04020000');
+    url.searchParams.set('page', '1');
+
+    const res = await fetchWithTimeoutRetry(url.toString(), { headers: { ...NAVER_HEADERS, Accept: 'application/json' } }, 2);
+    if (!res.ok) return null;
+    const data = await res.json();
+    const list = Array.isArray(data?.result) ? data.result : [];
+    const rows = [];
+    for (const it of list) {
+      const localTradedAt = it?.localTradedAt; // 2026-02-06T00:00:00+09:00
+      const closePrice = it?.closePrice; // "231,530"
+      if (!localTradedAt || !closePrice) continue;
+      const dateStr = String(localTradedAt).slice(0, 10);
+      const price1g = Math.round(Number(String(closePrice).replace(/,/g, '')));
+      if (price1g >= 100000 && price1g <= 500000) rows.push({ date: dateStr, price1g });
+    }
+    if (rows.length < 2) return null;
+    // API는 최신→과거 순이므로, 최근 7개를 뽑아 과거→최근으로 정렬
+    return rows.slice(0, 7).reverse();
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 네이버(m.stock) 국제금(GCcv1) "일별 시세" JSON → 날짜별 종가(USD/oz) 추출
+ * - 내부 API: /front-api/marketIndex/prices?category=metals&reutersCode=GCcv1&page=1
+ * - 미국 거래일 기준 날짜(localTradedAt)로 반환됨.
+ * @returns {Promise<Array<{ date: string, priceUsdOz: number }>|null>} 과거→최근 순 7일치, null이면 실패
+ */
+async function fetchNaverInternationalGoldDailyPrices() {
+  try {
+    const url = new URL(NAVER_MARKETINDEX_PRICES_URL);
+    url.searchParams.set('category', 'metals');
+    url.searchParams.set('reutersCode', 'GCcv1');
+    url.searchParams.set('page', '1');
+
+    const res = await fetchWithTimeoutRetry(url.toString(), { headers: { ...NAVER_HEADERS, Accept: 'application/json' } }, 2);
+    if (!res.ok) return null;
+    const data = await res.json();
+    const list = Array.isArray(data?.result) ? data.result : [];
+    const rows = [];
+    for (const it of list) {
+      const localTradedAt = it?.localTradedAt; // 2026-02-05T16:00:00-06:00
+      const closePrice = it?.closePrice; // "4,889.50"
+      if (!localTradedAt || !closePrice) continue;
+      const dateStr = String(localTradedAt).slice(0, 10);
+      const priceUsdOz = Number(String(closePrice).replace(/,/g, ''));
+      if (priceUsdOz >= 1500 && priceUsdOz <= 6000) rows.push({ date: dateStr, priceUsdOz });
+    }
+    if (rows.length < 2) return null;
+    return rows.slice(0, 7).reverse();
+  } catch {
+    return null;
+  }
+}
+
+/** YYYY-MM-DD 기준 전일 문자열 반환 */
+function prevDay(dateStr) {
+  const d = new Date(dateStr + 'T12:00:00Z');
+  d.setUTCDate(d.getUTCDate() - 1);
+  return d.toISOString().slice(0, 10);
+}
+
+/** 현재 날짜를 KST(Asia/Seoul) 기준 YYYY-MM-DD로 반환 (일별 API·차트 오늘 비교용) */
+function todayKST() {
+  const s = new Date().toLocaleString('en-CA', { timeZone: 'Asia/Seoul' });
+  return s.slice(0, 10);
+}
+
+/**
+ * 네이버 국제금(GCcv1) 페이지 크롤링 → USD/oz 가격 추출
+ * 예: "4,097.30USD/OZS" → 4097.30
+ * @returns {Promise<number|null>} 1oz당 USD 또는 null
+ */
+async function fetchNaverInternationalGold() {
+  try {
+    const res = await fetchWithTimeoutRetry(NAVER_INTERNATIONAL_GOLD_URL, { headers: NAVER_HEADERS }, 2);
     if (!res.ok) return null;
     const html = await res.text();
-
-    // '현재가' 키워드 기준 근처 텍스트에서 금액 추출 시도
-    const anchor = html.indexOf('현재가');
-    if (anchor !== -1) {
-      const windowStart = Math.max(0, anchor - 200);
-      const windowEnd = Math.min(html.length, anchor + 400);
-      const snippet = html.slice(windowStart, windowEnd);
-      const near = snippet.match(/([0-9]{1,3}(?:,[0-9]{3})+)/g) || [];
-      const nearNums = near.map(s => Number(s.replace(/,/g, ''))).filter(n => n >= 100000 && n <= 600000);
-      if (nearNums.length) return { price: Math.round(nearNums[0]), method: 'html' };
+    // USD/OZS 또는 USD/OZ 형식: 숫자(쉼표 가능) + 소수점
+    const m = html.match(/([0-9]{1,3}(?:,[0-9]{3})*(?:\.[0-9]+)?)\s*USD\/OZS?/i);
+    if (m) {
+      const n = Number(m[1].replace(/,/g, ''));
+      if (n >= 1500 && n <= 6000) return n; // 합리적 범위
     }
+    // 대안: "전일" 근처 숫자(USD 가격) 또는 숫자.숫자 USD 패턴
+    const alt = html.match(/([2-4],[0-9]{3}\.[0-9]{2})/);
+    if (alt) {
+      const n = Number(alt[1].replace(/,/g, ''));
+      if (n >= 1500 && n <= 6000) return n;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
 
-    // 전역 후보: 10만~60만 범위 내 값들 중 중앙값 선택(극단치 회피)
-    const matches = html.match(/([0-9]{1,3}(?:,[0-9]{3})+)/g) || [];
-    const nums = matches.map(s => Number(s.replace(/,/g, ''))).filter(n => Number.isFinite(n) && n >= 100000 && n <= 600000);
-    if (!nums.length) return null;
-    nums.sort((a,b)=>a-b);
-    const mid = nums[Math.floor(nums.length/2)];
-    return { price: Math.round(mid), method: 'html' };
+/**
+ * 네이버 국내금(M04020000) 페이지 크롤링 → 원/g 현재가·전일가·시가·고가·저가 추출
+ * 페이지에 있는 일일 정보만 사용 (전일, 시가, 고가, 저가, 현재가)
+ * @returns {Promise<{ price1g: number, prev1g?: number, openPrice?: number, highPrice?: number, lowPrice?: number }|null>}
+ */
+async function fetchNaverDomesticGold() {
+  try {
+    const res = await fetchWithTimeoutRetry(NAVER_DOMESTIC_GOLD_URL, { headers: NAVER_HEADERS }, 2);
+    if (!res.ok) return null;
+    const html = await res.text();
+    const numPattern = /([0-9]{1,3}(?:,[0-9]{3})+)|([0-9]{2,6})/g;
+    const toNum = (s) => Number(String(s).replace(/,/g, ''));
+
+    let price1g = null;
+    const currentM = html.match(/([0-9]{1,3}(?:,[0-9]{3})+)\s*원\s*\/\s*g/i) || html.match(/([0-9]{2,6})\s*원\s*\/\s*g/i);
+    if (currentM) price1g = toNum(currentM[1]);
+    if (price1g == null) {
+      const domesticSection = html.indexOf('국내') !== -1 ? html.slice(html.indexOf('국내'), html.indexOf('국내') + 800) : html;
+      const nums = (domesticSection.match(/([0-9]{1,3}(?:,[0-9]{3})+)/g) || []).map(s => toNum(s)).filter(n => n >= 200000 && n <= 350000);
+      if (nums.length) price1g = nums[0];
+    }
+    if (price1g == null || price1g < 100000 || price1g > 500000) return null;
+
+    let prev1g;
+    const prevM = html.match(/전일\s*([0-9]{1,3}(?:,[0-9]{3})+)/) || html.match(/전일\s*([0-9]{2,6})/);
+    if (prevM) prev1g = toNum(prevM[1]);
+
+    let openPrice;
+    const openM = html.match(/시가\s*([0-9]{1,3}(?:,[0-9]{3})+)/) || html.match(/시가\s*([0-9]{2,6})/);
+    if (openM) openPrice = toNum(openM[1]);
+
+    let highPrice;
+    const highM = html.match(/고가\s*([0-9]{1,3}(?:,[0-9]{3})+)/) || html.match(/고가\s*([0-9]{2,6})/);
+    if (highM) highPrice = toNum(highM[1]);
+
+    let lowPrice;
+    const lowM = html.match(/저가\s*([0-9]{1,3}(?:,[0-9]{3})+)/) || html.match(/저가\s*([0-9]{2,6})/);
+    if (lowM) lowPrice = toNum(lowM[1]);
+
+    return { price1g, prev1g, openPrice, highPrice, lowPrice };
   } catch {
     return null;
   }
@@ -94,35 +245,9 @@ async function fetchNaverDonPrice() {
 function fetchWithTimeout(url, opts = {}) {
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), FETCH_TIMEOUT_MS);
-  return fetch(url, { ...opts, signal: ctrl.signal })
+  const agent = url.startsWith('https://') ? httpsAgent : undefined;
+  return fetch(url, { ...opts, agent, signal: ctrl.signal })
     .finally(() => clearTimeout(t));
-}
-
-/**
- * 국제 금 시세(XAU/USD, 1oz 기준) 조회.
- * FreeGoldAPI 응답이 배열이면 마지막 항목의 price 사용, 객체면 price/Price/xau 사용.
- * 실패 시 null 반환 (예외 없음).
- * @returns {Promise<number|null>} 1oz당 USD 가격 또는 null
- */
-export async function fetchGoldPrice() {
-  try {
-    const res = await fetchWithTimeout(GOLD_API, { headers: { Accept: 'application/json' } });
-    if (!res.ok) return null;
-    const data = await res.json();
-    // metals.live spot/gold 응답 예: [ ["gold", 2361.13], ["silver", 27.68], ... ] 또는 [[priceOnly...]]
-    if (Array.isArray(data) && data.length) {
-      const first = data[0];
-      if (Array.isArray(first)) {
-        // 형식 1: ["gold", price] 또는 [price]
-        const v = first.length === 1 ? first[0] : first[1];
-        return typeof v === 'number' ? v : Number(v);
-      }
-    }
-    // 혹시 객체 형태일 경우 대비
-    return data?.price ?? data?.Price ?? data?.xau ?? null;
-  } catch {
-    return null;
-  }
 }
 
 /**
@@ -143,56 +268,14 @@ export async function fetchExchangeRate() {
 }
 
 /**
- * 1 XAU(트로이온스) → KRW 현재가 조회 (exchangerate.host convert)
- * @returns {Promise<number|null>} KRW per 1oz (XAU)
- */
-async function fetchXauKrwOz() {
-  try {
-    const res = await fetchWithTimeout(XAU_KRW_CONVERT, { headers: { Accept: 'application/json' } });
-    if (!res.ok) return null;
-    const data = await res.json();
-    const val = data?.result ?? data?.info?.rate;
-    const n = Number(val);
-    return Number.isFinite(n) ? n : null;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * XAU→KRW 타임시리즈 조회 (최근 7일) 후 날짜→KRW/oz 맵 반환
- * @param {string} start - YYYY-MM-DD
- * @param {string} end - YYYY-MM-DD
- * @returns {Promise<Record<string, number>|null>}
- */
-async function fetchXauKrwTimeseries(start, end) {
-  const url = `https://api.exchangerate.host/timeseries?start_date=${start}&end_date=${end}&base=XAU&symbols=KRW`;
-  try {
-    const res = await fetchWithTimeout(url, { headers: { Accept: 'application/json' } });
-    if (!res.ok) return null;
-    const data = await res.json();
-    const rates = data?.rates;
-    if (!rates || typeof rates !== 'object') return null;
-    const map = {};
-    for (const [date, obj] of Object.entries(rates)) {
-      const v = obj?.KRW;
-      if (v != null) map[date] = Number(v);
-    }
-    return Object.keys(map).length ? map : null;
-  } catch {
-    return null;
-  }
-}
-
-/**
  * 국내 순금 1g 원화 가격 계산.
  * 공식: (국제가 1oz / 31.1035) × 환율 × (1 + 국내프리미엄)
  * @param {number} xauUsd - 국제 금가 1oz당 USD
  * @param {number} krwPerUsd - 원/달러 환율
- * @param {number} [premium=DOMESTIC_PREMIUM] - 국내 프리미엄 비율 (0.015 = 1.5%)
+ * @param {number} [premium=0.015] - 국내 프리미엄 비율 (0.015 = 1.5%)
  * @returns {number} 원화 1g 가격 (반올림 정수)
  */
-export function calculateDomesticPrice1g(xauUsd, krwPerUsd, premium = DOMESTIC_PREMIUM) {
+export function calculateDomesticPrice1g(xauUsd, krwPerUsd, premium = DOMESTIC_PREMIUM_DEFAULT) {
   const price1g = (xauUsd / OUNCE_TO_GRAM) * krwPerUsd * (1 + premium);
   return Math.round(price1g);
 }
@@ -251,69 +334,77 @@ function predictNext(prices, dxyEffect = 0) {
 
 /**
  * 대시보드용 시세 데이터 한 번에 생성.
- * 1) 금가·환율 API 병렬 호출 (실패 시 기본값: XAU 2650, KRW 1380 사용)
- * 2) 오늘 기준 1g 가격 및 최근 7일 히스토리 생성 (과거일은 약간의 변동으로 시뮬레이션)
- * 3) 전일 대비 변동, MA5/MA20, 추천, 예상가 계산 후 반환
- * @returns {Promise<Object>} currentPrice, priceChange, priceChangePercent, historicalPrices, ma5, ma20, recommendation, predictedPrice, predictedChangePercent
+ * 1) 네이버 국제금(GCcv1)·국내금(M04020000) 크롤링 + 환율 API
+ * 2) 국내 1g = 네이버 국내금 원/g, 국제 = 네이버 국제금 USD/oz + 환율로 원화 환산
+ * 3) 7일 히스토리·전일 대비 변동·MA·추천·예상가 계산 후 반환
  */
 export async function buildMarketData() {
   const now = new Date();
-  const today = now.toISOString().split('T')[0];
-  const startDate = new Date(now);
-  startDate.setDate(startDate.getDate() - 6);
-  const start = startDate.toISOString().split('T')[0];
+  const today = todayKST();
 
-  const [krwPerUsd, xauKrwOz, seriesOzKrw, xauUsdFallback] = await Promise.all([
+  const [naverInternational, naverDomestic, krwPerUsd, dailyQuote, internationalDaily] = await Promise.all([
+    fetchNaverInternationalGold(),
+    fetchNaverDomesticGold(),
     fetchExchangeRate(),
-    fetchXauKrwOz(),
-    fetchXauKrwTimeseries(start, today),
-    fetchGoldPrice(), // metals.live USD/oz (fallback)
+    fetchNaverDomesticGoldDailyPrices(),
+    fetchNaverInternationalGoldDailyPrices(),
   ]);
+  const dailyQuoteSource = dailyQuote != null && dailyQuote.length >= 2 ? 'naver(m.stock 일별시세 front-api)' : null;
+  const internationalByUsDate = Object.create(null);
+  if (internationalDaily != null) {
+    for (const row of internationalDaily) internationalByUsDate[row.date] = row.priceUsdOz;
+  }
 
-  const usedDefaults = {
-    goldPrice: xauKrwOz == null && xauUsdFallback == null,
-    exchangeRate: krwPerUsd == null,
-    historySimulated: !seriesOzKrw,
-  };
+  const xauUsd = naverInternational != null ? Number(naverInternational) : 2650;
 
-  // KRW per oz (우선: XAU→KRW 직접 변환, 폴백: USD/oz × KRW/USD)
-  const ozKrw = xauKrwOz != null
-    ? Number(xauKrwOz)
-    : (xauUsdFallback != null && krwPerUsd != null)
-      ? Number(xauUsdFallback) * Number(krwPerUsd)
-      : 2650 * (krwPerUsd != null ? Number(krwPerUsd) : 1380);
+  const krw = krwPerUsd != null ? Number(krwPerUsd) : 1468;
+  // 상단·차트·전일대비는 일별 시세 API(closePrice)와 동일한 값으로 통일. HTML 크롤링(232,970 등)은 사용하지 않음.
+  let domesticPrice1g =
+    dailyQuote != null && dailyQuote.length >= 1
+      ? dailyQuote[dailyQuote.length - 1].price1g
+      : naverDomestic?.price1g;
+  if (domesticPrice1g == null) domesticPrice1g = Math.round((xauUsd / OUNCE_TO_GRAM) * krw * (1 + DOMESTIC_PREMIUM_DEFAULT));
+  domesticPrice1g = Number(domesticPrice1g);
+  const prev1g = naverDomestic?.prev1g;
 
-  const krw = krwPerUsd != null ? Number(krwPerUsd) : 1380;
-  const xauUsd = krw > 0 ? (ozKrw / krw) : (xauUsdFallback ?? 2650);
+  const spotPricePerGramKRW = (xauUsd / OUNCE_TO_GRAM) * krw;
+  const domesticPremium =
+    spotPricePerGramKRW > 0 && domesticPrice1g > 0
+      ? Math.max(-0.05, Math.min(0.25, domesticPrice1g / spotPricePerGramKRW - 1))
+      : DOMESTIC_PREMIUM_DEFAULT;
 
-  // 국내 시세: 국제 스팟(oz→g) → 국��� 프리미엄 적용
-  const price1g = Math.round(xauPerOzKrwToPerGram(ozKrw) * (1 + DOMESTIC_PREMIUM));
-
-  // 7일 히스토리: timeseries 있으면 사용, 없으면 시뮬레이션
-  const historicalPrices = [];
-  if (seriesOzKrw) {
-    const dates = Object.keys(seriesOzKrw).sort(); // 과거→최근
-    for (const date of dates) {
-      const ozKrwDay = Number(seriesOzKrw[date]);
-      const p = Math.round(xauPerOzKrwToPerGram(ozKrwDay) * (1 + DOMESTIC_PREMIUM));
-      historicalPrices.push({
-        date,
-        internationalPrice: Math.round((krw > 0 ? ozKrwDay / krw : xauUsd) * 100) / 100,
+  let historicalPrices = [];
+  if (dailyQuote != null && dailyQuote.length >= 2) {
+    historicalPrices = dailyQuote.map((row) => {
+      const usDateForRow = prevDay(row.date);
+      const intlUsd = internationalByUsDate[usDateForRow] ?? internationalByUsDate[row.date] ?? xauUsd;
+      return {
+        date: row.date,
+        internationalPrice: Math.round(xauUsd * 100) / 100,
+        internationalPriceUsdOz: Math.round(intlUsd * 100) / 100,
         exchangeRate: Math.round(krw * 10) / 10,
-        domesticPrice1g: p,
-        domesticPrice375g: Math.round(p * 3.75),
-      });
+        domesticPrice1g: row.price1g,
+        domesticPrice375g: Math.round(row.price1g * 3.75),
+      };
+    });
+    const lastIdx = historicalPrices.length - 1;
+    // 마지막 행은 일별 API와 동일 값 유지(이미 row.price1g 반영). 국제금만 실시간으로 갱신.
+    if (lastIdx >= 0 && naverInternational != null) {
+      historicalPrices[lastIdx].internationalPriceUsdOz = Math.round(Number(naverInternational) * 100) / 100;
     }
-  } else {
+  }
+  if (historicalPrices.length < 2) {
+    const basePrice = prev1g != null ? prev1g : domesticPrice1g;
+    historicalPrices = [];
     for (let i = 6; i >= 0; i--) {
       const d = new Date(now);
       d.setDate(d.getDate() - i);
-      const variation = (i === 0 ? 0 : (Math.random() - 0.5) * 0.002);
-      const adjOzKrw = ozKrw * (1 + variation * (6 - i));
-      const p = Math.round(xauPerOzKrwToPerGram(adjOzKrw) * (1 + DOMESTIC_PREMIUM));
+      const dateStr = d.toISOString().split('T')[0];
+      const p = i === 0 ? domesticPrice1g : basePrice;
       historicalPrices.push({
-        date: d.toISOString().split('T')[0],
-        internationalPrice: Math.round((krw > 0 ? adjOzKrw / krw : xauUsd) * 100) / 100,
+        date: dateStr,
+        internationalPrice: Math.round(xauUsd * 100) / 100,
+        internationalPriceUsdOz: Math.round(xauUsd * 100) / 100,
         exchangeRate: Math.round(krw * 10) / 10,
         domesticPrice1g: p,
         domesticPrice375g: Math.round(p * 3.75),
@@ -324,28 +415,13 @@ export async function buildMarketData() {
   const currentPrice = {
     date: today,
     internationalPrice: Math.round(xauUsd * 100) / 100,
+    internationalPriceUsdOz: Math.round(xauUsd * 100) / 100,
     exchangeRate: Math.round(krw * 10) / 10,
-    domesticPrice1g: price1g,
-    domesticPrice375g: Math.round(price1g * 3.75),
+    spotPricePerGramKRW: Math.round(spotPricePerGramKRW),
+    domesticPremium,
+    domesticPrice1g,
+    domesticPrice375g: Math.round(domesticPrice1g * 3.75),
   };
-
-  // 네이버 1돈 가격으로 현재가 보정 (가능한 경우)
-  const naverDonObj = await fetchNaverDonPrice();
-  let usedNaver = false;
-  let naverMethod = undefined;
-  if (naverDonObj && Number.isFinite(naverDonObj.price)) {
-    usedNaver = true;
-    naverMethod = naverDonObj.method;
-    currentPrice.domesticPrice375g = naverDonObj.price;
-    currentPrice.domesticPrice1g = Math.round(naverDonObj.price / 3.75);
-  }
-
-  // 차트 마지막 포인트(오늘자)를 실제 현재가로 동기화
-  if (historicalPrices.length) {
-    const last = historicalPrices[historicalPrices.length - 1];
-    last.domesticPrice1g = currentPrice.domesticPrice1g;
-    last.domesticPrice375g = currentPrice.domesticPrice375g;
-  }
 
   const prices1g = historicalPrices.map((p) => p.domesticPrice1g);
   const prev = historicalPrices[historicalPrices.length - 2];
@@ -358,6 +434,7 @@ export async function buildMarketData() {
   const ma20 = calculateMA(prices1g, Math.min(7, prices1g.length));
   const recommendation = getRecommendation(currentPrice.domesticPrice1g, ma5, ma20);
   const { predictedPrice, changePercent: predictedChangePercent } = predictNext(prices1g, -0.0002);
+  const predictedPrice375g = Math.round(predictedPrice * 3.75);
 
   // 예측 시세 시계열(공식 기반): 과거→최근 누적 구간에서 MA5로 스무딩한 값을 예측선으로 사용
   const predictedSeries = historicalPrices.map((p, idx) => {
@@ -374,13 +451,14 @@ export async function buildMarketData() {
     ma20,
     recommendation,
     predictedPrice,
+    predictedPrice375g,
     predictedChangePercent,
     predictedSeries,
     source: {
-      goldPrice: xauKrwOz != null ? 'exchangerate.host (XAU→KRW)' : (xauUsdFallback != null ? 'metals.live' : 'default'),
+      goldPrice: naverInternational != null ? 'naver(국제금 GCcv1)' : 'default',
       exchangeRate: krwPerUsd != null ? 'open.er-api' : 'default',
-      history: seriesOzKrw ? 'timeseries' : 'simulated',
-      domesticOverride: usedNaver ? (naverMethod === 'json' ? 'naver(json)' : 'naver(html)') : undefined,
+      history: dailyQuoteSource ?? (prev1g != null ? 'naver(전일·현재가)' : 'naver(현재가)'),
+      domesticOverride: naverDomestic != null ? 'naver(국내금 M04020000)' : undefined,
     },
   };
 }

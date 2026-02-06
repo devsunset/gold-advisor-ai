@@ -1,7 +1,7 @@
 /**
  * 백엔드 시세 API 호출 모듈
  * - 타임아웃 5초로 무한 대기 방지
- * - 실패 시 null 반환 → 호출부에서 mock 데이터 사용
+ * - 실패 시 null 반환
  */
 import type { GoldPrice, MarketData } from './goldCalculations';
 
@@ -40,7 +40,9 @@ interface PriceLike {
 interface MarketDataRaw {
   currentPrice?: PriceLike;
   historicalPrices?: PriceLike[];
-  source?: { goldPrice?: string; exchangeRate?: string; history?: string };
+  source?: { goldPrice?: string; exchangeRate?: string; history?: string; domesticOverride?: string };
+  predictedPrice375g?: number;
+  predictedSeries?: (number | null)[];
   [key: string]: unknown;
 }
 

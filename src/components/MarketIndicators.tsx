@@ -16,12 +16,19 @@ interface MarketIndicatorsProps {
  * 국내 1g 시세 계산 공식을 하단에 표시한다.
  */
 export function MarketIndicators({ currentPrice }: MarketIndicatorsProps) {
+  const spotKr = currentPrice.spotPricePerGramKRW ?? Math.round((currentPrice.internationalPrice / 31.1035) * currentPrice.exchangeRate);
   const indicators = [
     {
       icon: Globe,
       label: '국제 금 시세',
       value: `$${currentPrice.internationalPrice.toFixed(2)}`,
       subLabel: 'XAU/USD (1oz)',
+    },
+    {
+      icon: DollarSign,
+      label: '국제 금 시세 (원화 환산)',
+      value: `약 ${spotKr.toLocaleString('ko-KR')}원`,
+      subLabel: '순수 금 가치 (1g)',
     },
     {
       icon: DollarSign,
@@ -32,7 +39,10 @@ export function MarketIndicators({ currentPrice }: MarketIndicatorsProps) {
     {
       icon: Percent,
       label: '국내 프리미엄',
-      value: '1.5%',
+      value:
+        currentPrice.domesticPremium != null
+          ? `${(currentPrice.domesticPremium * 100).toFixed(2)}%`
+          : '1.5%',
       subLabel: '수급에 따라 변동',
     },
   ];
