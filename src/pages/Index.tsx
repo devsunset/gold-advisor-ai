@@ -1,47 +1,85 @@
-import { useState, useEffect } from 'react';
+/**
+ * 금 시세 대시보드 메인 페이지
+ * - 시세는 API 우선 조회, 실패/타임아웃 시 mock 데이터로 즉시 표시 (멈춤 방지)
+ * - 1g·3.75g(1돈) 시세 카드, 7일 차트, AI 추천, 시장 지표 표시
+ */
+import { useState, useEffect, useCallback } from 'react';
 import { Header } from '@/components/Header';
 import { PriceCard } from '@/components/PriceCard';
 import { GoldPriceChart } from '@/components/GoldPriceChart';
 import { AIRecommendation } from '@/components/AIRecommendation';
 import { MarketIndicators } from '@/components/MarketIndicators';
+import { getMarketData } from '@/lib/api';
 import { getMockMarketData } from '@/lib/mockData';
 import { MarketData } from '@/lib/goldCalculations';
 
+/**
+ * 메인 페이지 컴포넌트.
+ * loadData: API 호출 → 성공 시 그대로 표시, 실패 시 getMockMarketData()로 fallback.
+ * 최초 마운트 시 loadData 한 번 실행.
+ */
 const Index = () => {
   const [marketData, setMarketData] = useState<MarketData | null>(null);
   const [lastUpdated, setLastUpdated] = useState<string>('');
+  const [loading, setLoading] = useState(true);
+  const [usedFallback, setUsedFallback] = useState(false);
 
-  const loadData = () => {
-    const data = getMockMarketData();
-    setMarketData(data);
-    setLastUpdated(new Date().toLocaleTimeString('ko-KR'));
-  };
+  /**
+   * 시세 데이터 로드. API 성공 시 실제 데이터, 실패/타임아웃 시 mock 사용.
+   * 항상 finally에서 lastUpdated 갱신 및 loading 해제하여 화면이 멈추지 않도록 함.
+   */
+  const loadData = useCallback(async () => {
+    setLoading(true);
+    try {
+      const data = await getMarketData();
+      if (data) {
+        setMarketData(data);
+        setIsFallbackData(false);
+      } else {
+        setMarketData(getMockMarketData());
+        setIsFallbackData(true);
+      }
+    } catch {
+      setMarketData(getMockMarketData());
+      setIsFallbackData(true);
+    } finally {
+      setLastUpdated(new Date().toLocaleTimeString('ko-KR'));
+      setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
     loadData();
-  }, []);
+  }, [loadData]);
+
+  if (loading && !marketData) {
+    return (
+      <div className="min-h-screen flex items-center justify-center">
+        <div className="animate-pulse text-gold">시세 불러오는 중...</div>
+      </div>
+    );
+  }
 
   if (!marketData) {
     return (
       <div className="min-h-screen flex items-center justify-center">
-        <div className="animate-pulse text-gold">로딩 중...</div>
+        <div className="text-muted-foreground">시세를 불러올 수 없습니다. 새로고침 해 주세요.</div>
       </div>
     );
   }
 
   const { currentPrice, priceChange, priceChangePercent, historicalPrices, ma5, ma20, recommendation, predictedPrice, predictedChangePercent } = marketData;
 
-  // 3.75g (1돈) 가격 변동 계산
+  // 3.75g (1돈) 가격 변동: 전일 대비 차이 및 변동률
   const previousPrice375g = historicalPrices[historicalPrices.length - 2]?.domesticPrice375g || 0;
   const priceChange375g = currentPrice.domesticPrice375g - previousPrice375g;
   const priceChangePercent375g = (priceChange375g / previousPrice375g) * 100;
 
   return (
     <div className="min-h-screen bg-background">
-      <Header lastUpdated={lastUpdated} onRefresh={loadData} />
-      
+      <Header lastUpdated={lastUpdated} onRefresh={loadData} isFallbackData={isFallbackData} />
+
       <main className="container mx-auto px-4 py-8">
-        {/* 현재 시세 카드 */}
         <section className="mb-8">
           <h2 className="text-lg font-semibold text-foreground mb-4">현재 금 시세</h2>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -61,14 +99,10 @@ const Index = () => {
           </div>
         </section>
 
-        {/* 메인 콘텐츠 그리드 */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          {/* 차트 영역 */}
           <div className="lg:col-span-2">
             <GoldPriceChart data={historicalPrices} />
           </div>
-
-          {/* AI 분석 */}
           <div className="space-y-6">
             <AIRecommendation
               recommendation={recommendation}
@@ -81,12 +115,10 @@ const Index = () => {
           </div>
         </div>
 
-        {/* 시장 지표 */}
         <section className="mt-8">
           <MarketIndicators currentPrice={currentPrice} />
         </section>
 
-        {/* 면책 조항 */}
         <footer className="mt-12 p-4 rounded-lg bg-secondary/20 border border-border">
           <p className="text-xs text-muted-foreground text-center">
             ⚠️ 본 서비스는 투자 권유가 아니며, 실제 투자 결정은 개인의 판단과 책임하에 이루어져야 합니다.

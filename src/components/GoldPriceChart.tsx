@@ -1,28 +1,41 @@
+/**
+ * 7일 금 시세 추이 라인 차트
+ * - 1g 가격선, MA5, MA20(실제로는 7일 데이터이므로 MA7) 표시
+ * - Recharts LineChart 사용, 툴팁에서 원화 포맷
+ */
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend } from 'recharts';
 import { GoldPrice, formatKRW, calculateMA } from '@/lib/goldCalculations';
 
 interface GoldPriceChartProps {
+  /** 일자별 금 시세 배열 (최근 7일 등) */
   data: GoldPrice[];
 }
 
+/**
+ * data를 차트용으로 변환: 날짜(MM-DD), 1g 가격, MA5, MA20(또는 MA7).
+ * 각 시점까지의 가격만 사용해 MA를 계산하므로 인덱스 4 이상에서만 MA5, 6 이상에서 MA20 표시.
+ */
 export function GoldPriceChart({ data }: GoldPriceChartProps) {
-  // 차트 데이터에 이동평균선 추가
   const chartData = data.map((item, index) => {
     const prices = data.slice(0, index + 1).map(p => p.domesticPrice1g);
     return {
-      date: item.date.slice(5), // MM-DD 형식
+      date: item.date.slice(5), // YYYY-MM-DD → MM-DD
       가격: item.domesticPrice1g,
       MA5: index >= 4 ? calculateMA(prices, 5) : null,
-      MA20: index >= 6 ? calculateMA(prices, 7) : null, // 7일 데이터
+      MA20: index >= 6 ? calculateMA(prices, 7) : null, // 7일뿐이면 MA7로 표기
     };
   });
 
-  const CustomTooltip = ({ active, payload, label }: any) => {
-    if (active && payload && payload.length) {
+  /**
+   * Recharts Tooltip용 커스텀 컴포넌트.
+   * active·payload·label 사용해 호버 시 날짜와 각 시리즈(가격, MA5, MA20) 값을 원화로 표시.
+   */
+  const CustomTooltip = ({ active, payload, label }: { active?: boolean; payload?: Array<{ name: string; value: number; color?: string }>; label?: string }) => {
+    if (active && payload?.length) {
       return (
         <div className="bg-card border border-border rounded-lg p-3 shadow-lg">
           <p className="text-muted-foreground text-xs mb-2">{label}</p>
-          {payload.map((entry: any, index: number) => (
+          {payload.map((entry, index) => (
             <p key={index} className="text-sm font-medium" style={{ color: entry.color }}>
               {entry.name}: {formatKRW(entry.value)}
             </p>
@@ -36,47 +49,47 @@ export function GoldPriceChart({ data }: GoldPriceChartProps) {
   return (
     <div className="rounded-xl p-6 bg-card border border-border">
       <h3 className="text-lg font-semibold text-foreground mb-6">7일 시세 추이</h3>
-      
+
       <div className="h-[300px]">
         <ResponsiveContainer width="100%" height="100%">
           <LineChart data={chartData} margin={{ top: 5, right: 5, left: 0, bottom: 5 }}>
             <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
-            <XAxis 
-              dataKey="date" 
+            <XAxis
+              dataKey="date"
               stroke="hsl(var(--muted-foreground))"
               tick={{ fill: 'hsl(var(--muted-foreground))', fontSize: 12 }}
             />
-            <YAxis 
+            <YAxis
               stroke="hsl(var(--muted-foreground))"
               tick={{ fill: 'hsl(var(--muted-foreground))', fontSize: 12 }}
               tickFormatter={(value) => `${(value / 1000).toFixed(0)}K`}
               domain={['dataMin - 1000', 'dataMax + 1000']}
             />
             <Tooltip content={<CustomTooltip />} />
-            <Legend 
+            <Legend
               wrapperStyle={{ paddingTop: '20px' }}
               formatter={(value) => <span className="text-sm text-muted-foreground">{value}</span>}
             />
-            <Line 
-              type="monotone" 
-              dataKey="가격" 
-              stroke="hsl(var(--gold))" 
+            <Line
+              type="monotone"
+              dataKey="가격"
+              stroke="hsl(var(--gold))"
               strokeWidth={3}
               dot={{ fill: 'hsl(var(--gold))', strokeWidth: 2, r: 4 }}
               activeDot={{ r: 6, stroke: 'hsl(var(--gold))', strokeWidth: 2 }}
             />
-            <Line 
-              type="monotone" 
-              dataKey="MA5" 
-              stroke="hsl(var(--chart-ma5))" 
+            <Line
+              type="monotone"
+              dataKey="MA5"
+              stroke="hsl(var(--chart-ma5))"
               strokeWidth={2}
               strokeDasharray="5 5"
               dot={false}
             />
-            <Line 
-              type="monotone" 
-              dataKey="MA20" 
-              stroke="hsl(var(--chart-ma20))" 
+            <Line
+              type="monotone"
+              dataKey="MA20"
+              stroke="hsl(var(--chart-ma20))"
               strokeWidth={2}
               strokeDasharray="5 5"
               dot={false}

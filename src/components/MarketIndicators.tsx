@@ -1,10 +1,20 @@
+/**
+ * 시장 지표 패널
+ * - 국제 금 시세(XAU/USD 1oz), 원/달러 환율, 국내 프리미엄 표시
+ * - 하단에 국내 1g 시세 계산 공식 안내
+ */
 import { DollarSign, Globe, Percent } from 'lucide-react';
 import { GoldPrice } from '@/lib/goldCalculations';
 
 interface MarketIndicatorsProps {
+  /** 현재 시세 한 건 (국제가, 환율 등). 지표 값 표시에 사용 */
   currentPrice: GoldPrice;
 }
 
+/**
+ * 국제 금가·환율·프리미엄을 아이콘과 함께 리스트로 보여주고,
+ * 국내 1g 시세 계산 공식을 하단에 표시한다.
+ */
 export function MarketIndicators({ currentPrice }: MarketIndicatorsProps) {
   const indicators = [
     {
@@ -30,10 +40,10 @@ export function MarketIndicators({ currentPrice }: MarketIndicatorsProps) {
   return (
     <div className="rounded-xl p-6 bg-card border border-border">
       <h3 className="text-lg font-semibold text-foreground mb-6">시장 지표</h3>
-      
+
       <div className="space-y-4">
         {indicators.map((indicator, index) => (
-          <div 
+          <div
             key={index}
             className="flex items-center gap-4 p-3 rounded-lg bg-secondary/30 hover:bg-secondary/50 transition-colors"
           >
@@ -49,7 +59,6 @@ export function MarketIndicators({ currentPrice }: MarketIndicatorsProps) {
         ))}
       </div>
 
-      {/* 계산 공식 */}
       <div className="mt-6 p-4 rounded-lg bg-secondary/20 border border-border">
         <p className="text-xs text-muted-foreground mb-2">💡 국내 금 시세 계산 공식</p>
         <p className="text-xs text-foreground/80 font-mono">
