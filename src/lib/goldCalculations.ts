@@ -12,11 +12,19 @@ export interface GoldPrice {
   date: string;
   internationalPrice: number; // XAU/USD (1oz)
   exchangeRate: number; // KRW/USD
+  /** 국제 스팟 기준 1g 원화 가격 (프리미엄 제외) */
+  spotPricePerGramKRW?: number;
   domesticPrice1g: number; // 원화 1g 가격
   domesticPrice375g: number; // 원화 3.75g (1돈) 가격
 }
 
 /** 대시보드에서 사용하는 시세·추천·예상가 전체 묶음 */
+export interface DataSourceInfo {
+  goldPrice: 'default' | 'metals.live' | string;
+  exchangeRate: 'default' | 'open.er-api' | string;
+  history: 'simulated' | 'actual' | string;
+}
+
 export interface MarketData {
   currentPrice: GoldPrice;
   priceChange: number;
@@ -27,6 +35,8 @@ export interface MarketData {
   recommendation: 'buy' | 'hold' | 'sell';
   predictedPrice: number;
   predictedChangePercent: number;
+  predictedSeries?: (number | null)[];
+  source?: DataSourceInfo;
 }
 
 /**
@@ -46,6 +56,20 @@ export function calculateDomesticGoldPrice(
   return {
     price1g: Math.round(price1g),
     price375g: Math.round(price375g),
+  };
+}
+
+/**
+ * 국제 스팟(프리미엄 제외) 기준 1g/3.75g 원화 가격 계산
+ */
+export function calculateSpotPricesKRW(
+  internationalPrice: number,
+  exchangeRate: number
+): { spotPerGram: number; spotPer375g: number } {
+  const perGram = (internationalPrice / OUNCE_TO_GRAM) * exchangeRate;
+  return {
+    spotPerGram: Math.round(perGram),
+    spotPer375g: Math.round(perGram * 3.75),
   };
 }
 
@@ -94,19 +118,22 @@ export function predictTomorrowPrice(
   dxyTrend: number = 0
 ): { predictedPrice: number; changePercent: number } {
   if (prices.length < 2) {
-    return { predictedPrice: prices[0]?.domesticPrice1g || 0, changePercent: 0 };
+    const base = prices[0]?.spotPricePerGramKRW ?? prices[0]?.domesticPrice1g ?? 0;
+    return { predictedPrice: base, changePercent: 0 };
   }
 
   const recentPrices = prices.slice(-4);
   let totalChange = 0;
   for (let i = 1; i < recentPrices.length; i++) {
-    const change = (recentPrices[i].domesticPrice1g - recentPrices[i - 1].domesticPrice1g) / recentPrices[i - 1].domesticPrice1g;
+    const prev = recentPrices[i - 1].spotPricePerGramKRW ?? recentPrices[i - 1].domesticPrice1g;
+    const curr = recentPrices[i].spotPricePerGramKRW ?? recentPrices[i].domesticPrice1g;
+    const change = (curr - prev) / prev;
     totalChange += change;
   }
   const avgChange = totalChange / (recentPrices.length - 1);
   const dxyEffect = -dxyTrend * 0.002;
 
-  const currentPrice = prices[prices.length - 1].domesticPrice1g;
+  const currentPrice = prices[prices.length - 1].spotPricePerGramKRW ?? prices[prices.length - 1].domesticPrice1g;
   const predictedChange = avgChange + dxyEffect;
   const predictedPrice = currentPrice * (1 + predictedChange);
 

@@ -40,6 +40,7 @@ interface PriceLike {
 interface MarketDataRaw {
   currentPrice?: PriceLike;
   historicalPrices?: PriceLike[];
+  source?: { goldPrice?: string; exchangeRate?: string; history?: string };
   [key: string]: unknown;
 }
 

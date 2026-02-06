@@ -23,6 +23,7 @@ const Index = () => {
   const [lastUpdated, setLastUpdated] = useState<string>('');
   const [loading, setLoading] = useState(true);
   const [usedFallback, setUsedFallback] = useState(false);
+  const [serverSource, setServerSource] = useState<{ goldPrice?: string; exchangeRate?: string; history?: string } | undefined>(undefined);
 
   /**
    * 시세 데이터 로드. API 성공 시 실제 데이터, 실패/타임아웃 시 mock 사용.
@@ -34,14 +35,16 @@ const Index = () => {
       const data = await getMarketData();
       if (data) {
         setMarketData(data);
-        setIsFallbackData(false);
+        setServerSource((data as any).source);
+        setUsedFallback(false);
       } else {
         setMarketData(getMockMarketData());
-        setIsFallbackData(true);
+        setServerSource(undefined);
+        setUsedFallback(true);
       }
     } catch {
       setMarketData(getMockMarketData());
-      setIsFallbackData(true);
+      setUsedFallback(true);
     } finally {
       setLastUpdated(new Date().toLocaleTimeString('ko-KR'));
       setLoading(false);
@@ -77,7 +80,7 @@ const Index = () => {
 
   return (
     <div className="min-h-screen bg-background">
-      <Header lastUpdated={lastUpdated} onRefresh={loadData} isFallbackData={isFallbackData} />
+      <Header lastUpdated={lastUpdated} onRefresh={loadData} isFallbackData={usedFallback || serverSource?.goldPrice === 'default' || serverSource?.exchangeRate === 'default' || serverSource?.history === 'simulated'} />
 
       <main className="container mx-auto px-4 py-8">
         <section className="mb-8">
@@ -101,9 +104,21 @@ const Index = () => {
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           <div className="lg:col-span-2">
-            <GoldPriceChart data={historicalPrices} />
+            <GoldPriceChart data={historicalPrices} predictedSeries={marketData.predictedSeries} />
           </div>
           <div className="space-y-6">
+            <section className="rounded-xl p-6 bg-card border border-border">
+              <h3 className="text-lg font-semibold text-foreground mb-4">예��� 금 시세</h3>
+              <div className="grid grid-cols-1 gap-4">
+                <PriceCard
+                  title="내일 예상 1g"
+                  price={predictedPrice}
+                  change={predictedPrice - currentPrice.domesticPrice1g}
+                  changePercent={predictedChangePercent}
+                />
+              </div>
+            </section>
+
             <AIRecommendation
               recommendation={recommendation}
               predictedPrice={predictedPrice}

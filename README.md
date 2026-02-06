@@ -82,21 +82,21 @@ npm run dev
 
 ## Project info
 
-**URL**: https://lovable.dev/projects/REPLACE_WITH_PROJECT_ID
+**URL**: https://example.com/gold-price
 
 ## How can I edit this code?
 
 There are several ways of editing your application.
 
-**Use Lovable**
+**About Gold Price**
 
-Simply visit the [Lovable Project](https://lovable.dev/projects/REPLACE_WITH_PROJECT_ID) and start prompting.
+Gold Price is a dashboard for real-time gold price monitoring, charts, and AI-assisted insights.
 
-Changes made via Lovable will be committed automatically to this repo.
+Use your normal Git-based workflow to manage changes.
 
 **Use your preferred IDE**
 
-If you want to work locally using your own IDE, you can clone this repo and push changes. Pushed changes will also be reflected in Lovable.
+If you want to work locally using your own IDE, you can clone this repo and push changes.
 
 The only requirement is having Node.js & npm installed - [install with nvm](https://github.com/nvm-sh/nvm#installing-and-updating)
 
@@ -142,12 +142,8 @@ This project is built with:
 
 ## How can I deploy this project?
 
-Simply open [Lovable](https://lovable.dev/projects/REPLACE_WITH_PROJECT_ID) and click on Share -> Publish.
+Deploy to platforms like Vercel, Netlify, or Render. Configure environment variables as needed and set the build command to `npm run build` and the output directory to `dist`.
 
-## Can I connect a custom domain to my Lovable project?
+## Can I connect a custom domain?
 
-Yes, you can!
-
-To connect a domain, navigate to Project > Settings > Domains and click Connect Domain.
-
-Read more here: [Setting up a custom domain](https://docs.lovable.dev/features/custom-domain#custom-domain)
+Yes. Set up a custom domain via your hosting provider and point it to your deployment.

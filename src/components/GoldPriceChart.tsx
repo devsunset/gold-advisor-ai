@@ -9,18 +9,21 @@ import { GoldPrice, formatKRW, calculateMA } from '@/lib/goldCalculations';
 interface GoldPriceChartProps {
   /** 일자별 금 시세 배열 (최근 7일 등) */
   data: GoldPrice[];
+  /** 예측 시세 시계열 (동일 길이, 없으면 null) */
+  predictedSeries?: (number | null)[];
 }
 
 /**
  * data를 차트용으로 변환: 날짜(MM-DD), 1g 가격, MA5, MA20(또는 MA7).
  * 각 시점까지의 가격만 사용해 MA를 계산하므로 인덱스 4 이상에서만 MA5, 6 이상에서 MA20 표시.
  */
-export function GoldPriceChart({ data }: GoldPriceChartProps) {
+export function GoldPriceChart({ data, predictedSeries }: GoldPriceChartProps) {
   const chartData = data.map((item, index) => {
     const prices = data.slice(0, index + 1).map(p => p.domesticPrice1g);
     return {
       date: item.date.slice(5), // YYYY-MM-DD → MM-DD
-      가격: item.domesticPrice1g,
+      실제시세: item.domesticPrice1g,
+      예측시세: predictedSeries?.[index] ?? null,
       MA5: index >= 4 ? calculateMA(prices, 5) : null,
       MA20: index >= 6 ? calculateMA(prices, 7) : null, // 7일뿐이면 MA7로 표기
     };
@@ -48,7 +51,7 @@ export function GoldPriceChart({ data }: GoldPriceChartProps) {
 
   return (
     <div className="rounded-xl p-6 bg-card border border-border">
-      <h3 className="text-lg font-semibold text-foreground mb-6">7일 시세 추이</h3>
+      <h3 className="text-lg font-semibold text-foreground mb-6">7일 시세 추이 (실제 vs 예측)</h3>
 
       <div className="h-[300px]">
         <ResponsiveContainer width="100%" height="100%">
@@ -72,11 +75,21 @@ export function GoldPriceChart({ data }: GoldPriceChartProps) {
             />
             <Line
               type="monotone"
-              dataKey="가격"
+              dataKey="실제시세"
+              name="실제시세"
               stroke="hsl(var(--gold))"
               strokeWidth={3}
               dot={{ fill: 'hsl(var(--gold))', strokeWidth: 2, r: 4 }}
               activeDot={{ r: 6, stroke: 'hsl(var(--gold))', strokeWidth: 2 }}
+            />
+            <Line
+              type="monotone"
+              dataKey="예측시세"
+              name="예측시세"
+              stroke="hsl(var(--chart-ma5))"
+              strokeWidth={2}
+              strokeDasharray="4 4"
+              dot={false}
             />
             <Line
               type="monotone"
