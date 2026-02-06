@@ -54,7 +54,7 @@ function getRecommendationConfig(recommendation: 'buy' | 'hold' | 'sell') {
 }
 
 /**
- * 추천 배지, 설명 문구, 내일 예상가, MA5/MA20, 현재가를 한 카드에 표시하는 컴포넌트.
+ * 추천 배지, 설명 문구, 내일 예상가를 표시하는 컴포넌트.
  */
 export function AIRecommendation({
   recommendation,

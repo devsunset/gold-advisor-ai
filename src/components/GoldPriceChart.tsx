@@ -50,7 +50,7 @@ export function GoldPriceChart({ data, predictedSeries, predictedPrice, currentP
       국제금USD: intlUsd,
       예측시세: predictedSeries?.[index] ?? null,
       MA5: index >= 4 ? calculateMA(prices, 5) : null,
-      MA20: index >= 6 ? calculateMA(prices, 7) : null, // 7일 데이터면 7일 이평, 범례는 MA20(4번째 패널과 통일)
+      MA20: index >= 1 ? calculateMA(prices, Math.min(7, index + 1)) : null, // 7일 데이터면 2~7일 확장 이평으로 라인 표시
     };
   });
 
