@@ -1,7 +1,10 @@
 /**
- * AI 분석 리포트 패널
- * - recommendation에 따라 매수/관망/매도 배지·메시지·색상 표시
- * - 내일 예상가·변동률 표시 (이평선·현재가는 MovingAveragePanel로 분리)
+ * AI 분석 리포트 패널 (AIRecommendation)
+ *
+ * - recommendation(buy/hold/sell)에 따라 배지·메시지·색상 표시.
+ * - 긍정(매수)=빨강, 부정(매도)=파랑, 관망=금색.
+ * - 내일 예상가(predictedPrice)·변동률(predictedChangePercent) 표시.
+ * - embedded: true면 카드 래퍼 없이 내용만(상단 4패널용).
  */
 import { Brain, TrendingUp, Pause, TrendingDown } from 'lucide-react';
 import { formatKRW, formatPercent } from '@/lib/goldCalculations';

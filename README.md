@@ -4,6 +4,14 @@ React + Vite 프론트엔드와 Node.js(Express) 백엔드로 구성된 **국내
 
 ---
 
+## 스크린샷
+
+> 실행 후 **http://127.0.0.1:8080/** 화면을 캡처해 `docs/screenshot.png`로 저장하면 아래에 표시됩니다.
+
+![대시보드 스크린샷](docs/screenshot.png)
+
+---
+
 ## 주요 기능
 
 - **실제 현재 시세**: 국내 순금 1g 시세 (네이버·실시간 API 연동)
@@ -12,6 +20,7 @@ React + Vite 프론트엔드와 Node.js(Express) 백엔드로 구성된 **국내
 - **이평선·현재가**: MA5(5일), MA20(20일) 이동평균 및 현재가
 - **7일 시세 추이 차트**: 국내 시세, 국제금(원/g 환산), 예측 시세, MA5, MA20 라인
 - **시장 지표**: 국제 금 시세(XAU/USD), 원/달러 환율, 국내 함축 프리미엄(유동 계산)
+- **1분마다 자동 갱신**: 화면에서 1분마다 API 재요청 후 데이터·화면 다시 그리기 (백그라운드, 로딩 스피너 없음)
 
 ---
 
@@ -56,7 +65,7 @@ npm run dev
 npm run dev
 ```
 
-- **주소**: http://localhost:8080  
+- **주소**: http://localhost:8080 (또는 http://127.0.0.1:8080)  
 - `/api` 요청은 Vite 프록시로 `http://localhost:3001`에 전달됩니다.
 
 ### 한 터미널에서 실행 (선택)
@@ -84,15 +93,17 @@ npm run dev
 
 ```
 gold-advisor-ai/
-├── src/                    # 프론트엔드
-│   ├── components/         # Header, PriceCard, GoldPriceChart, AIRecommendation, MovingAveragePanel, MarketIndicators, ui/
-│   ├── lib/                # api, goldCalculations, utils
-│   ├── pages/              # Index, NotFound
-│   └── main.tsx, App.tsx
-├── server/                 # 백엔드
-│   ├── services/           # goldService.js (시세·추천·예상가 계산)
-│   └── index.js            # Express API
-├── public/                 # favicon.svg, placeholder.svg, robots.txt
+├── src/                         # 프론트엔드
+│   ├── components/              # Header, PriceCard, GoldPriceChart, AIRecommendation, MovingAveragePanel, MarketIndicators, ui/
+│   ├── lib/                     # api.ts, goldCalculations.ts, utils.ts
+│   ├── pages/                   # Index.tsx, NotFound.tsx
+│   ├── App.tsx, main.tsx
+│   └── index.css
+├── server/                      # 백엔드
+│   ├── services/                # goldService.js (시세·추천·예상가·함축 프리미엄 계산)
+│   └── index.js                 # Express API (GET /api/market, GET /api/health)
+├── public/                      # favicon.svg, placeholder.svg, robots.txt
+├── docs/                        # 스크린샷 저장용 (screenshot.png)
 └── index.html
 ```
 
@@ -100,7 +111,9 @@ gold-advisor-ai/
 
 ## 배포
 
-프론트엔드는 `npm run build` 후 `dist/`를 정적 호스팅(Vercel, Netlify, Render 등)에 올리면 됩니다. 백엔드는 Node 호스팅에서 `cd server && npm start`로 실행하고, 프론트엔드에 `VITE_API_URL`로 API 주소를 지정하세요.
+- **프론트엔드**: `npm run build` 후 `dist/`를 정적 호스팅(Vercel, Netlify, Render 등)에 배포.
+- **백엔드**: Node 호스팅에서 `cd server && npm start` 실행. 환경 변수 `PORT`로 포트 지정 가능.
+- **연동**: 프론트엔드에 `VITE_API_URL`로 API 주소 지정 (예: `https://api.example.com`).
 
 ---
 

@@ -1,20 +1,16 @@
 /**
- * 시장 지표 패널
- * - 국제 금 시세(XAU/USD 1oz), 원/달러 환율, 국내 프리미엄 표시
- * - 하단에 국내 1g 시세 계산 공식 안내
+ * 시장 지표 패널 (MarketIndicators)
+ *
+ * - 국제 금 시세(XAU/USD 1oz), 국제금 원화 환산(1g), 원/달러 환율, 국내 함축 프리미엄(API 계산값) 표시.
+ * - 하단에 국내 1g 시세 계산 공식 안내: 국내가(1g) = (국제가/31.1035) × 환율 × (1+프리미엄).
  */
 import { DollarSign, Globe, Percent } from 'lucide-react';
 import { GoldPrice } from '@/lib/goldCalculations';
 
 interface MarketIndicatorsProps {
-  /** 현재 시세 한 건 (국제가, 환율 등). 지표 값 표시에 사용 */
   currentPrice: GoldPrice;
 }
 
-/**
- * 국제 금가·환율·프리미엄을 아이콘과 함께 리스트로 보여주고,
- * 국내 1g 시세 계산 공식을 하단에 표시한다.
- */
 export function MarketIndicators({ currentPrice }: MarketIndicatorsProps) {
   const spotKr = currentPrice.spotPricePerGramKRW ?? Math.round((currentPrice.internationalPrice / 31.1035) * currentPrice.exchangeRate);
   const indicators = [

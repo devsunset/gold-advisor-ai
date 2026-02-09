@@ -1,18 +1,24 @@
 /**
  * 백엔드 시세 API 호출 모듈
- * - 타임아웃 5초로 무한 대기 방지
- * - 실패 시 null 반환
+ *
+ * - getMarketData(): GET /api/market 호출 → MarketData 반환 (실패 시 null)
+ * - 타임아웃 5초(AbortController)로 무한 대기 방지
+ * - API 베이스 URL: VITE_API_URL (미설정 시 빈 문자열 → Vite 프록시 사용)
+ *
+ * @module src/lib/api
  */
 import type { GoldPrice, MarketData } from './goldCalculations';
 
+/** API 베이스 URL. 빈 문자열이면 상대 경로로 Vite 프록시 사용 */
 const API_BASE = import.meta.env.VITE_API_URL || '';
+/** 요청 타임아웃(ms). 초과 시 요청 중단 후 null 반환 */
 const TIMEOUT_MS = 5000;
 
 /**
- * GET /api/market 호출하여 시세 데이터 조회.
- * AbortController로 TIMEOUT_MS 초과 시 요청 중단 후 null 반환.
- * 4xx/5xx 응답도 null 반환. 성공 시 응답을 normalizeMarketData로 정규화 후 반환.
- * @returns {Promise<MarketData|null>} 시세 데이터 또는 null
+ * GET /api/market 호출하여 시세·추천·예상가 전체 조회.
+ * - 타임아웃 초과 또는 4xx/5xx 시 null 반환
+ * - 성공 시 normalizeMarketData로 domesticPrice375g 등 보정 후 반환
+ * @returns 시세 데이터 또는 null
  */
 export async function getMarketData(): Promise<MarketData | null> {
   const controller = new AbortController();
@@ -29,14 +35,14 @@ export async function getMarketData(): Promise<MarketData | null> {
   }
 }
 
-/** API 응답의 시세 한 건 (domesticPrice375g 생략 가능) */
+/** API 응답 내 시세 한 건. domesticPrice375g 생략 가능(1g×3.75로 보정) */
 interface PriceLike {
   domesticPrice1g?: number;
   domesticPrice375g?: number;
   [key: string]: unknown;
 }
 
-/** API 응답 전체 (currentPrice·historicalPrices 생략 가능) */
+/** /api/market 원본 응답 형태 */
 interface MarketDataRaw {
   currentPrice?: PriceLike;
   historicalPrices?: PriceLike[];
@@ -47,10 +53,8 @@ interface MarketDataRaw {
 }
 
 /**
- * 서버 응답이 domesticPrice375g를 생략했을 수 있으므로 1g×3.75로 채워 넣는다.
- * currentPrice, historicalPrices 각 항목에 대해 domesticPrice375g 보정.
- * @param raw - /api/market 응답 객체
- * @returns {MarketData} 프론트에서 기대하는 MarketData 형태
+ * 서버 응답 정규화: domesticPrice375g 미존재 시 1g×3.75 반올림으로 채움.
+ * currentPrice, historicalPrices 각 항목에 적용.
  */
 function normalizeMarketData(raw: MarketDataRaw): MarketData {
   const fill375 = (p: PriceLike): GoldPrice => ({

@@ -1,7 +1,9 @@
 /**
- * 7일 금 시세 추이 라인 차트
- * - 국내 1g(원화), 국제금(USD/oz) 라인, MA5, MA20 (상단 4번째 패널과 범례 통일)
- * - 단일 Y축(원화 축): 국제금은 금일 환율로 원/g 환산해 표시 (환율은 고정)
+ * 7일 금 시세 추이 라인 차트 (GoldPriceChart)
+ *
+ * - 라인: 국내 시세(원/g), 국제금(원/g 환산), 예측 시세(내일), MA5 (5일), MA20 (20일). 범례는 상단 4패널과 통일.
+ * - 단일 Y축(원화): 국제금은 currentExchangeRate로 원/g 환산해 동일 축에 표시. 툴팁에 환산원화 + 원본 USD/oz.
+ * - predictedPrice·currentPrice1g 있으면 '내일' 포인트 추가해 예측선·실제선 연장.
  */
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend } from 'recharts';
 import { GoldPrice, formatKRW, calculateMA, OUNCE_TO_GRAM } from '@/lib/goldCalculations';

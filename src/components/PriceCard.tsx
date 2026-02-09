@@ -1,29 +1,23 @@
 /**
- * 금 시세 카드: 1g 기준 제목, 가격, 전일 대비 변동·변동률
- * 메인 카드(isMain)는 강조 스타일(금색·글로우) 적용
+ * 금 시세 카드 (PriceCard)
+ *
+ * - 1g 기준 제목(title), 가격(price), 전일 대비 변동(change)·변동률(changePercent)
+ * - isMain: true면 메인 카드 스타일(금색·글로우·큰 글씨)
+ * - embedded: true면 카드 래퍼 없이 내용만(상단 4패널용)
+ * - 색상: 상승(플러스)=빨강, 하락(마이너스)=파랑
  */
 import { TrendingUp, TrendingDown } from 'lucide-react';
 import { formatKRW, formatPercent } from '@/lib/goldCalculations';
 
 interface PriceCardProps {
-  /** 카드 제목 (예: "순금 1g", "내일 예상 1g") */
   title: string;
-  /** 표시할 가격 (원) */
   price: number;
-  /** 전일 대비 변동액 (원) */
   change: number;
-  /** 전일 대비 변동률 (%) */
   changePercent: number;
-  /** true면 메인 카드 스타일(큰 글씨·금색·테두리 강조) */
   isMain?: boolean;
-  /** true면 카드 래퍼 없이 내용만 (상단 그리드 패널용) */
   embedded?: boolean;
 }
 
-/**
- * 1g 기준 현재가, 변동률 배지, 전일 대비 변동액을 보여주는 카드.
- * 플러스(상승): 빨간색, 마이너스(하락): 파란색.
- */
 export function PriceCard({ title, price, change, changePercent, isMain = false, embedded = false }: PriceCardProps) {
   const isPositive = change >= 0;
 

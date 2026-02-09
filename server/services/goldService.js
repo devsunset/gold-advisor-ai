@@ -1,12 +1,24 @@
 /**
- * 금 시세 조회 및 계산 서비스
- * - 네이버 금시세 페이지 크롤링: 국제금(GCcv1), 국내금(M04020000)
- * - 국내 1g 시세는 국내금 페이지 원/g 직접 사용, 국제금은 USD/oz + 환율로 원화 환산
- * - 일별 시세: m.stock 일별 시세 JSON(/front-api/marketIndex/prices) 파싱 (KRX 종가)
+ * 금 시세 조회 및 계산 서비스 (goldService)
+ *
+ * 역할
+ * - 국내·국제 금 시세 및 환율 수집 후 대시보드용 JSON 생성 (buildMarketData)
+ * - 국내 1g 시세: 네이버 일별 시세 API(KRX 종가) 우선, 없으면 국내금 페이지 크롤링
+ * - 국제금: 네이버 GCcv1(COMEX) USD/oz + open.er-api 환율로 원/g 환산
+ * - 함축 국내 프리미엄: (국내가/스팟원화) - 1, -5%~25% 클램프
+ *
+ * 데이터 소스
+ * - 일별 시세: m.stock front-api/marketIndex/prices (M04020000 국내, GCcv1 국제)
+ * - 실시간/폴백: 네이버 금시세 HTML 크롤링, open.er-api.com 환율
+ *
+ * @module server/services/goldService
  */
 import fetch from 'node-fetch';
 import https from 'https';
- 
+
+// -----------------------------------------------------------------------------
+// 상수
+// -----------------------------------------------------------------------------
 
 /** 1 troy oz = 31.1035 g (국제 금 무게 단위) */
 const OUNCE_TO_GRAM = 31.1035;
@@ -15,8 +27,11 @@ const DOMESTIC_PREMIUM_DEFAULT = 0.015;
 /** 외부 API 요청 타임아웃(ms) */
 const FETCH_TIMEOUT_MS = 8000;
 
+/** 원/달러 환율 API (open.er-api.com) */
 const RATE_API = 'https://open.er-api.com/v6/latest/USD';
+/** 네이버 모바일 주식 루트 (m.stock) */
 const NAVER_ROOT = 'https://m.stock.naver.com/';
+/** 네이버 파이낸스 PC 루트 */
 const FINANCE_ROOT = 'https://finance.naver.com/';
 const COMMON_HEADERS = {
   'Accept-Language': 'ko-KR,ko;q=0.9,en-US;q=0.6,en;q=0.5',
@@ -43,12 +58,21 @@ const NAVER_INTERNATIONAL_GOLD_URL = 'https://m.stock.naver.com/marketindex/meta
 /** 네이버 국내금 페이지 (KRX 금시장, 원/g) */
 const NAVER_DOMESTIC_GOLD_URL = 'https://m.stock.naver.com/marketindex/metals/M04020000';
 /** 네이버(m.stock) 일별 시세 JSON API (KRX 금시장 종가) */
+/** 네이버(m.stock) 일별 시세 JSON API 베이스 URL */
 const NAVER_MARKETINDEX_PRICES_URL = 'https://m.stock.naver.com/front-api/marketIndex/prices';
 
-function xauPerOzKrwToPerGram(ozKrw) { return ozKrw / OUNCE_TO_GRAM; }
-
+/** HTTPS 에이전트 (keepAlive로 재사용, 타임아웃·재시도와 별도) */
 const httpsAgent = new https.Agent({ keepAlive: true, maxSockets: 10, keepAliveMsecs: 10_000 });
 
+// -----------------------------------------------------------------------------
+// 유틸: 지연, 타임아웃 fetch, 재시도
+// -----------------------------------------------------------------------------
+
+/**
+ * 지정 ms만큼 대기 (재시도 백오프 등에 사용).
+ * @param {number} ms - 밀리초
+ * @returns {Promise<void>}
+ */
 function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
 }
@@ -237,9 +261,9 @@ async function fetchNaverDomesticGold() {
 
 /**
  * 타임아웃이 적용된 fetch 래퍼.
- * 지정 시간 내 응답 없으면 AbortController로 요청 중단 후 reject.
+ * FETCH_TIMEOUT_MS 내 응답 없으면 AbortController로 요청 중단.
  * @param {string} url - 요청 URL
- * @param {RequestInit} [opts] - fetch 옵션 (headers 등)
+ * @param {RequestInit} [opts] - fetch 옵션 (headers, method 등)
  * @returns {Promise<Response>}
  */
 function fetchWithTimeout(url, opts = {}) {
@@ -334,14 +358,19 @@ function predictNext(prices, dxyEffect = 0) {
 
 /**
  * 대시보드용 시세 데이터 한 번에 생성.
- * 1) 네이버 국제금(GCcv1)·국내금(M04020000) 크롤링 + 환율 API
- * 2) 국내 1g = 네이버 국내금 원/g, 국제 = 네이버 국제금 USD/oz + 환율로 원화 환산
- * 3) 7일 히스토리·전일 대비 변동·MA·추천·예상가 계산 후 반환
+ *
+ * 1) 병렬 수집: 국제금(GCcv1), 국내금(M04020000), 환율(open.er-api), 국내/국제 일별 시세
+ * 2) 현재가: 국내 1g는 일별 API 마지막 종가 우선, 없으면 크롤링·폴백 계산
+ * 3) 함축 프리미엄: (국내가/스팟원화)-1, -5%~25% 클램프
+ * 4) 7일 히스토리, 전일대비, MA5/MA20(7일이면 7일 이평), 추천(buy/hold/sell), 내일 예상가·예측 시계열
+ *
+ * @returns {Promise<Object>} currentPrice, historicalPrices, priceChange, ma5, ma20, recommendation, predictedPrice, predictedSeries, source 등
  */
 export async function buildMarketData() {
   const now = new Date();
   const today = todayKST();
 
+  // 1) 외부 데이터 병렬 수집
   const [naverInternational, naverDomestic, krwPerUsd, dailyQuote, internationalDaily] = await Promise.all([
     fetchNaverInternationalGold(),
     fetchNaverDomesticGold(),
@@ -350,15 +379,16 @@ export async function buildMarketData() {
     fetchNaverInternationalGoldDailyPrices(),
   ]);
   const dailyQuoteSource = dailyQuote != null && dailyQuote.length >= 2 ? 'naver(m.stock 일별시세 front-api)' : null;
+  // 국제금 일별: 날짜 → USD/oz 맵 (국내 일별과 날짜 매칭용)
   const internationalByUsDate = Object.create(null);
   if (internationalDaily != null) {
     for (const row of internationalDaily) internationalByUsDate[row.date] = row.priceUsdOz;
   }
 
   const xauUsd = naverInternational != null ? Number(naverInternational) : 2650;
-
   const krw = krwPerUsd != null ? Number(krwPerUsd) : 1468;
-  // 상단·차트·전일대비는 일별 시세 API(closePrice)와 동일한 값으로 통일. HTML 크롤링(232,970 등)은 사용하지 않음.
+
+  // 2) 현재 국내 1g: 일별 API 마지막 종가 우선, 없으면 크롤링·폴백 계산 (상단·차트·전일대비 통일)
   let domesticPrice1g =
     dailyQuote != null && dailyQuote.length >= 1
       ? dailyQuote[dailyQuote.length - 1].price1g
@@ -367,12 +397,14 @@ export async function buildMarketData() {
   domesticPrice1g = Number(domesticPrice1g);
   const prev1g = naverDomestic?.prev1g;
 
+  // 3) 함축 국내 프리미엄: (국내가/스팟원화)-1, -5%~25% 클램프
   const spotPricePerGramKRW = (xauUsd / OUNCE_TO_GRAM) * krw;
   const domesticPremium =
     spotPricePerGramKRW > 0 && domesticPrice1g > 0
       ? Math.max(-0.05, Math.min(0.25, domesticPrice1g / spotPricePerGramKRW - 1))
       : DOMESTIC_PREMIUM_DEFAULT;
 
+  // 4) 7일 히스토리: 일별 API 있으면 사용, 없으면 가짜 7일 생성
   let historicalPrices = [];
   if (dailyQuote != null && dailyQuote.length >= 2) {
     historicalPrices = dailyQuote.map((row) => {
@@ -412,6 +444,7 @@ export async function buildMarketData() {
     }
   }
 
+  // 5) 현재가·전일대비·MA·추천·내일 예상가·예측 시계열
   const currentPrice = {
     date: today,
     internationalPrice: Math.round(xauUsd * 100) / 100,
@@ -436,7 +469,7 @@ export async function buildMarketData() {
   const { predictedPrice, changePercent: predictedChangePercent } = predictNext(prices1g, -0.0002);
   const predictedPrice375g = Math.round(predictedPrice * 3.75);
 
-  // 예측 시세 시계열(공식 기반): 과거→최근 누적 구간에서 MA5로 스무딩한 값을 예측선으로 사용
+  // 예측 시세 시계열: 과거→최근 누적 구간에서 MA5로 스무딩한 값을 차트 예측선으로 사용
   const predictedSeries = historicalPrices.map((p, idx) => {
     const arr = historicalPrices.slice(0, idx + 1).map(x => x.domesticPrice1g);
     return idx >= 4 ? calculateMA(arr, 5) : null;

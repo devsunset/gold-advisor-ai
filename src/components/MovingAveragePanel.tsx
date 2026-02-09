@@ -1,22 +1,18 @@
 /**
- * 이평선·현재가 패널
- * - MA5(5일), MA20(20일) 이동평균과 현재가(1g) 표시
+ * 이평선·현재가 패널 (MovingAveragePanel)
+ *
+ * - MA5(5일), MA20(20일) 이동평균과 현재가(1g) 표시.
+ * - 상단 4패널 중 4번째 패널용. 차트 범례(MA5 (5일), MA20 (20일))와 통일.
  */
 import { LineChart } from 'lucide-react';
 import { formatKRW } from '@/lib/goldCalculations';
 
 interface MovingAveragePanelProps {
-  /** 5일 이동평균 가격 (원) */
   ma5: number;
-  /** 20일(또는 7일) 이동평균 가격 (원) */
   ma20: number;
-  /** 현재 1g 가격 (원) */
   currentPrice: number;
 }
 
-/**
- * 이평선(MA5, MA20)과 현재가를 한 패널에 표시.
- */
 export function MovingAveragePanel({ ma5, ma20, currentPrice }: MovingAveragePanelProps) {
   return (
     <>

@@ -16,7 +16,8 @@ import { MarketData } from '@/lib/goldCalculations';
 
 /**
  * 메인 페이지 컴포넌트.
- * loadData: API 호출 → 성공 시 표시, 실패 시 오류 화면(재시도 가능).
+ * - 마운트 시 loadData() 1회 호출, 이후 1분마다 loadData(true) 백그라운드 갱신.
+ * - loadData(silent): silent=true면 로딩 스피너 없이 갱신(1분 주기용).
  */
 const Index = () => {
   const [marketData, setMarketData] = useState<MarketData | null>(null);
@@ -27,9 +28,10 @@ const Index = () => {
 
   /**
    * 시세 데이터 로드. API만 사용하며, 실패 시 null 유지 후 오류 화면 표시.
+   * @param silent - true면 로딩 스피너 없이 백그라운드 갱신 (1분 주기용)
    */
-  const loadData = useCallback(async () => {
-    setLoading(true);
+  const loadData = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const data = await getMarketData();
       if (data) {
@@ -47,12 +49,19 @@ const Index = () => {
       setUsedFallback(false);
     } finally {
       setLastUpdated(new Date().toLocaleTimeString('ko-KR'));
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
     loadData();
+  }, [loadData]);
+
+  /** 1분마다 시세 재요청 후 화면 다시 그리기 (백그라운드 갱신) */
+  useEffect(() => {
+    const intervalMs = 60 * 1000;
+    const id = setInterval(() => loadData(true), intervalMs);
+    return () => clearInterval(id);
   }, [loadData]);
 
   if (loading && !marketData) {

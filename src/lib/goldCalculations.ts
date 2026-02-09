@@ -1,36 +1,50 @@
 /**
- * 금 시세 계산 및 포맷 유틸
- * - 국내 1g 시세 공식: (국제가 1oz / 31.1035) × 원/달러환율 × (1 + 국내프리미엄)
- * - 이동평균, 매수/관망/매도 추천, 다음 거래일 예상가, 원화/퍼센트 포맷
+ * 금 시세 계산 및 포맷 유틸 (프론트 공통)
+ *
+ * - 상수: OUNCE_TO_GRAM(31.1035), DOMESTIC_PREMIUM(1.5%)
+ * - 타입: GoldPrice, DataSourceInfo, MarketData
+ * - 계산: 국내 1g/3.75g, 스팟원화, 이동평균(MA), 추천(getRecommendation), 내일 예상가(predictTomorrowPrice)
+ * - 포맷: formatKRW, formatPercent
+ *
+ * 국내 1g 시세 공식: (국제가 1oz / 31.1035) × 원/달러환율 × (1 + 국내프리미엄)
+ *
+ * @module src/lib/goldCalculations
  */
 
+/** 1 troy oz = 31.1035 g (국제 금 무게 단위) */
 export const OUNCE_TO_GRAM = 31.1035;
-export const DOMESTIC_PREMIUM = 0.015; // 1.5% 국내 프리미엄
+/** 국내 프리미엄 기본값 1.5%. API에서 함축 프리미엄을 내려주면 그 값을 사용 */
+export const DOMESTIC_PREMIUM = 0.015;
 
-/** 일자별 금 시세 한 건 (국제가, 환율, 국내 1g/3.75g) */
+/** 일자별 금 시세 한 건. API·차트·대시보드 공통 */
 export interface GoldPrice {
   date: string;
-  internationalPrice: number; // XAU/USD (1oz)
-  /** 국제금 일별 종가 USD/oz (차트 국제금 라인용, 환산 없이 달러 그대로) */
+  /** XAU/USD 1oz (국제 금가) */
+  internationalPrice: number;
+  /** 국제금 일별 종가 USD/oz. 차트 국제금 라인·툴팁용 */
   internationalPriceUsdOz?: number;
-  exchangeRate: number; // KRW/USD
-  /** 국제 스팟 기준 1g 원화 가격 (프리미엄 제외) */
+  /** 원/달러 환율 KRW/USD */
+  exchangeRate: number;
+  /** 국제 스팟 기준 1g 원화 (프리미엄 제외) */
   spotPricePerGramKRW?: number;
-  /** 국내 함축 프리미엄 비율 (예: 0.015 = 1.5%), API에서 계산해 내려줌 */
+  /** 국내 함축 프리미엄 비율(0.015=1.5%). API 계산값 */
   domesticPremium?: number;
-  domesticPrice1g: number; // 원화 1g 가격
-  domesticPrice375g: number; // 원화 3.75g (1돈) 가격
+  /** 원화 1g 가격 */
+  domesticPrice1g: number;
+  /** 원화 3.75g(1돈) 가격 */
+  domesticPrice375g: number;
 }
 
-/** 대시보드에서 사용하는 시세·추천·예상가 전체 묶음 */
+/** 데이터 소스 정보. 실시간/폴백 구분용 */
 export interface DataSourceInfo {
-  goldPrice: 'default' | 'metals.live' | string;
-  exchangeRate: 'default' | 'open.er-api' | string;
+  goldPrice: 'default' | string;
+  exchangeRate: 'default' | string;
   history: 'simulated' | 'actual' | string;
-  /** 국내 1돈 시세 네이버 등 실거래 반영 시 */
+  /** 국내 시세 네이버 등 실거래 반영 시 */
   domesticOverride?: string;
 }
 
+/** 대시보드용 시세·추천·예상가 전체. GET /api/market 응답과 동일 구조 */
 export interface MarketData {
   currentPrice: GoldPrice;
   priceChange: number;
@@ -40,7 +54,6 @@ export interface MarketData {
   ma20: number;
   recommendation: 'buy' | 'hold' | 'sell';
   predictedPrice: number;
-  /** 내일 예상 3.75g(1돈) 가격 */
   predictedPrice375g?: number;
   predictedChangePercent: number;
   predictedSeries?: (number | null)[];
@@ -48,11 +61,8 @@ export interface MarketData {
 }
 
 /**
- * 국제 금가(1oz)와 환율로 국내 순금 1g·3.75g(1돈) 원화 가격 계산.
- * @param internationalPrice - XAU/USD 1oz 가격
- * @param exchangeRate - 원/달러 환율
- * @param premium - 국내 프리미엄 비율 (기본 1.5%)
- * @returns { price1g, price375g } 반올림된 원화 가격
+ * 국제 금가(1oz)와 환율·프리미엄으로 국내 순금 1g·3.75g(1돈) 원화 가격 계산.
+ * 공식: (internationalPrice / OUNCE_TO_GRAM) × exchangeRate × (1 + premium)
  */
 export function calculateDomesticGoldPrice(
   internationalPrice: number,
@@ -68,7 +78,8 @@ export function calculateDomesticGoldPrice(
 }
 
 /**
- * 국제 스팟(프리미엄 제외) 기준 1g/3.75g 원화 가격 계산
+ * 국제 스팟(프리미엄 제외) 기준 1g·3.75g 원화 가격 계산.
+ * 공식: (internationalPrice / OUNCE_TO_GRAM) × exchangeRate
  */
 export function calculateSpotPricesKRW(
   internationalPrice: number,
@@ -82,10 +93,9 @@ export function calculateSpotPricesKRW(
 }
 
 /**
- * 이동평균(MA) 계산. 기간보다 데이터가 적으면 마지막 가격 반환.
- * @param prices - 가격 배열 (과거 → 최근)
- * @param period - 기간 (예: 5, 20)
- * @returns 기간 내 평균 가격
+ * 이동평균(MA) 계산.
+ * - 기간보다 데이터가 적으면 마지막 가격 반환(단기 데이터 대응).
+ * - prices는 과거→최근 순. slice(-period)로 최근 period개 평균.
  */
 export function calculateMA(prices: number[], period: number): number {
   if (prices.length < period) return prices[prices.length - 1] || 0;
@@ -95,11 +105,9 @@ export function calculateMA(prices: number[], period: number): number {
 
 /**
  * 현재가와 MA5·MA20 비교로 매수/관망/매도 추천.
- * 현재가가 두 이평선 아래면 매수, 위면 매도, 그 외 관망.
- * @param currentPrice - 현재 1g 가격
- * @param ma5 - 5일 이동평균
- * @param ma20 - 20일(또는 7일) 이동평균
- * @returns 'buy' | 'hold' | 'sell'
+ * - 현재가 < MA5 && < MA20 → buy
+ * - 현재가 > MA5 && > MA20 → sell
+ * - 그 외 → hold
  */
 export function getRecommendation(
   currentPrice: number,
@@ -116,10 +124,8 @@ export function getRecommendation(
 }
 
 /**
- * 최근 일자 변동률 평균 + 달러 지수 효과로 다음 거래일 예상가·변동률 계산.
- * @param prices - 일자별 GoldPrice 배열 (domesticPrice1g 사용)
- * @param dxyTrend - 달러 인덱스 추세 (-1~1). 양수면 달러 강세로 금가 하락 방향 반영
- * @returns { predictedPrice, changePercent }
+ * 최근 4일 변동률 평균 + dxyTrend 효과로 다음 거래일 예상가·변동률 계산.
+ * - dxyTrend 양수: 달러 강세 → 금가 하락 방향 반영(음수 효과).
  */
 export function predictTomorrowPrice(
   prices: GoldPrice[],
@@ -151,11 +157,7 @@ export function predictTomorrowPrice(
   };
 }
 
-/**
- * 숫자를 한국 원화 형식으로 포맷 (예: ₩123,456).
- * @param value - 금액
- * @returns 포맷된 문자열
- */
+/** 한국 원화 포맷. 예: ₩231,530 */
 export function formatKRW(value: number): string {
   return new Intl.NumberFormat('ko-KR', {
     style: 'currency',
@@ -164,11 +166,7 @@ export function formatKRW(value: number): string {
   }).format(value);
 }
 
-/**
- * 숫자를 퍼센트 문자열로 포맷. 양수면 '+' 접두사.
- * @param value - 퍼센트 값 (예: 0.5 → "+0.50%")
- * @returns 예: "+0.50%" / "-1.20%"
- */
+/** 퍼센트 포맷. 양수면 '+' 접두사. 예: +0.50% / -1.20% */
 export function formatPercent(value: number): string {
   const sign = value >= 0 ? '+' : '';
   return `${sign}${value.toFixed(2)}%`;

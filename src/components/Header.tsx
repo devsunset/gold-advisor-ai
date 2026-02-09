@@ -1,5 +1,10 @@
 /**
- * 상단 헤더: 로고·타이틀, 마지막 업데이트 시각, 새로고침 버튼
+ * 상단 헤더 (Header)
+ *
+ * - 로고·타이틀 "금 시세 AI 대시보드", 서브타이틀 "Korea Gold Price Dashboard"
+ * - 마지막 업데이트 시각(lastUpdated), 새로고침 버튼(onRefresh)
+ * - isFallbackData 시 "참고 데이터" 배지 표시
+ * - sticky 상단 고정, z-10
  */
 import { Coins, RefreshCw } from 'lucide-react';
 
@@ -8,13 +13,10 @@ interface HeaderProps {
   lastUpdated: string;
   /** 새로고침 버튼 클릭 시 호출. 시세 재조회 트리거 */
   onRefresh: () => void;
-  /** true면 서버가 기본값/시뮬레이션 데이터를 사용한 경우 */
+  /** true면 서버가 기본값/시뮬레이션 데이터 사용 시 "참고 데이터" 배지 표시 */
   isFallbackData?: boolean;
 }
 
-/**
- * 스티키 헤더. 금 시세 대시보드 제목과 업데이트 시각·새로고침 버튼을 표시한다.
- */
 export function Header({ lastUpdated, onRefresh, isFallbackData }: HeaderProps) {
   return (
     <header className="border-b border-border bg-card/50 backdrop-blur-sm sticky top-0 z-10">
