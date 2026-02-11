@@ -50,8 +50,8 @@ cd server
 |------|-----------|
 | HTTP, 기본 포트 3001 | `node index.js` |
 | HTTP, 포트 지정 | `node index.js 3002` |
-| HTTPS | `node index.js 3443 --https --cert ./certs/cert.pem --key ./certs/key.pem` |
-| HTTPS(자서명, 검증 비활성화) | `NODE_TLS_REJECT_UNAUTHORIZED=0 node index.js 3443 --https --cert ./certs/cert.pem --key ./certs/key.pem` |
+| HTTPS | `node index.js 3443 --https --cert ./certificate.crt --key ./private.key` |
+| HTTPS(자서명, 검증 비활성화) | `NODE_TLS_REJECT_UNAUTHORIZED=0 node index.js 3443 --https --cert ./certificate.crt --key ./private.key` |
 
 - 개발 시 워치: `npm run dev` (인자 없음 → HTTP 3001). 포트/HTTPS 쓰려면 `node index.js ...` 직접 실행.
 

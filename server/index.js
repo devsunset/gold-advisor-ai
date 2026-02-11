@@ -8,7 +8,7 @@
  * 예시
  *   node index.js
  *   node index.js 3002
- *   node index.js 3443 --https --cert ./certs/cert.pem --key ./certs/key.pem
+ *   node index.js 3443 --https --cert ./certificate.crt --key ./private.key
  *
  * API: GET /api/market (시세·추천·예상가), GET /api/health (헬스체크)
  * CORS: origin *, methods GET/OPTIONS
