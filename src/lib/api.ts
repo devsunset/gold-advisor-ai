@@ -3,14 +3,14 @@
  *
  * - getMarketData(): GET /api/market 호출 → MarketData 반환 (실패 시 null)
  * - 타임아웃 5초(AbortController)로 무한 대기 방지
- * - API 베이스 URL: VITE_API_URL (미설정 시 빈 문자열 → Vite 프록시 사용)
+ * - API 베이스 URL: VITE_API_URL (미설정 시 https://sunsetserver.mooo.com:9443)
  *
  * @module src/lib/api
  */
 import type { GoldPrice, MarketData } from './goldCalculations';
 
-/** API 베이스 URL. 빈 문자열이면 상대 경로로 Vite 프록시 사용 */
-const API_BASE = import.meta.env.VITE_API_URL || '';
+/** API 베이스 URL. VITE_API_URL 미설정 시 sunsetserver.mooo.com:9443 사용 */
+const API_BASE = import.meta.env.VITE_API_URL ?? 'https://sunsetserver.mooo.com:9443';
 /** 요청 타임아웃(ms). 초과 시 요청 중단 후 null 반환 */
 const TIMEOUT_MS = 5000;
 
