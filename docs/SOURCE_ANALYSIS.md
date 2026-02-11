@@ -27,7 +27,7 @@
 | 항목 | 설명 |
 |------|------|
 | **역할** | Express 앱 생성, CORS·JSON 미들웨어, 라우트 등록, 포트 리스닝 |
-| **PORT** | `process.env.PORT` 또는 3001 |
+| **포트·HTTPS** | **인자만** 사용 (환경 변수 없음). `node index.js [port]` 또는 `node index.js [port] --https --cert <path> --key <path>` |
 | **GET /api/market** | `buildMarketData()` 호출 → 성공 시 JSON 반환, 실패 시 500 + 에러 메시지 |
 | **GET /api/health** | 항상 `{ ok: true }` 반환 (로드밸런서·모니터링용) |
 
