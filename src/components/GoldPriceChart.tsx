@@ -89,14 +89,14 @@ export function GoldPriceChart({ data, predictedSeries, predictedPrice, currentP
   }) => {
     if (active && payload?.length) {
       return (
-        <div className="bg-card border border-border rounded-lg p-3 shadow-lg">
-          <p className="text-muted-foreground text-xs mb-2">{label}</p>
+        <div className="bg-card border border-border rounded-lg p-2.5 sm:p-3 shadow-lg max-w-[90vw]">
+          <p className="text-muted-foreground text-[10px] sm:text-xs mb-1.5 sm:mb-2">{label}</p>
           {payload.map((entry, index) => {
             if (entry.value == null) return null;
             const isIntl = entry.dataKey === '국제금환산';
             const usdOrig = entry.payload?.국제금USD;
             return (
-              <p key={index} className="text-sm font-medium" style={{ color: entry.color }}>
+              <p key={index} className="text-xs sm:text-sm font-medium" style={{ color: entry.color }}>
                 {entry.name}: {formatKRW(entry.value)}
                 {isIntl && usdOrig != null && <span className="text-muted-foreground font-normal"> (원본 {formatUSD(usdOrig)})</span>}
               </p>
@@ -109,28 +109,30 @@ export function GoldPriceChart({ data, predictedSeries, predictedPrice, currentP
   };
 
   return (
-    <div className="rounded-xl p-6 bg-card border border-border">
-      <h3 className="text-lg font-semibold text-foreground mb-6">7일 시세 추이 + 내일 예측</h3>
+    <div className="rounded-xl p-4 sm:p-6 bg-card border border-border overflow-hidden">
+      <h3 className="text-base sm:text-lg font-semibold text-foreground mb-4 sm:mb-6">7일 시세 추이 + 내일 예측</h3>
 
-      <div className="h-[300px]">
+      <div className="h-[240px] sm:h-[300px] min-w-0">
         <ResponsiveContainer width="100%" height="100%">
           <LineChart data={chartData} margin={{ top: 5, right: 5, left: 0, bottom: 5 }}>
             <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
             <XAxis
               dataKey="date"
               stroke="hsl(var(--muted-foreground))"
-              tick={{ fill: 'hsl(var(--muted-foreground))', fontSize: 12 }}
+              tick={{ fill: 'hsl(var(--muted-foreground))', fontSize: 10 }}
+              interval={0}
             />
             <YAxis
               stroke="hsl(var(--muted-foreground))"
-              tick={{ fill: 'hsl(var(--muted-foreground))', fontSize: 12 }}
+              tick={{ fill: 'hsl(var(--muted-foreground))', fontSize: 10 }}
+              width={36}
               tickFormatter={(value) => `${(value / 1000).toFixed(0)}K`}
               domain={['dataMin - 1000', 'dataMax + 1000']}
             />
             <Tooltip content={<CustomTooltip />} />
             <Legend
-              wrapperStyle={{ paddingTop: '20px' }}
-              formatter={(value) => <span className="text-sm text-muted-foreground">{value}</span>}
+              wrapperStyle={{ paddingTop: '12px' }}
+              formatter={(value) => <span className="text-xs sm:text-sm text-muted-foreground">{value}</span>}
             />
             <Line
               type="monotone"

@@ -1,37 +1,72 @@
 /**
- * 금 시세 API 서버 진입점 (Express)
+ * 금 시세 API 서버 (Express)
  *
- * 제공 API
- * - GET /api/market: 대시보드용 시세·추천·예상가 일괄 반환 (goldService.buildMarketData)
- * - GET /api/health: 헬스체크 (로드밸런서·모니터링용)
+ * 사용법 (인자만 사용, 환경 변수 없음)
+ *   node index.js [port]                    → HTTP, port 기본 3001
+ *   node index.js [port] --https --cert <인증서경로> --key <비밀키경로>  → HTTPS
  *
- * 환경 변수
- * - PORT: 서버 포트 (기본 3001)
+ * 예시
+ *   node index.js
+ *   node index.js 3002
+ *   node index.js 3443 --https --cert ./certs/cert.pem --key ./certs/key.pem
  *
- * @module server/index
+ * API: GET /api/market (시세·추천·예상가), GET /api/health (헬스체크)
+ * CORS: origin *, methods GET/OPTIONS
  */
+import fs from 'fs';
+import https from 'https';
 import express from 'express';
 import cors from 'cors';
 import { buildMarketData } from './services/goldService.js';
 
-const app = express();
-const PORT = process.env.PORT || 3001;
+const DEFAULT_PORT = 3001;
 
-app.use(cors());
+function parseArgs() {
+  const argv = process.argv.slice(2);
+  let port = null;
+  let useHttps = false;
+  let certPath = null;
+  let keyPath = null;
+
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === '--https') {
+      useHttps = true;
+    } else if (a === '--cert' && argv[i + 1]) {
+      certPath = argv[++i];
+    } else if (a === '--key' && argv[i + 1]) {
+      keyPath = argv[++i];
+    } else if (a.startsWith('-')) {
+      continue;
+    } else {
+      const n = parseInt(a, 10);
+      if (Number.isFinite(n) && n > 0 && n < 65536 && port === null) {
+        port = n;
+      }
+    }
+  }
+
+  const finalPort = port ?? DEFAULT_PORT;
+  if (useHttps && (!certPath || !keyPath)) {
+    console.error('Usage: node index.js [port] --https --cert <path> --key <path>');
+    process.exit(1);
+  }
+  return { port: finalPort, useHttps, certPath, keyPath };
+}
+
+const { port, useHttps, certPath, keyPath } = parseArgs();
+const app = express();
+
+app.use(
+  cors({
+    origin: '*',
+    methods: ['GET', 'OPTIONS'],
+    allowedHeaders: ['Accept', 'Origin'],
+    credentials: false,
+  })
+);
 app.use(express.json());
 
-/**
- * GET /api/market
- * 금 시세 대시보드에 필요한 전체 데이터를 한 번에 반환.
- * - currentPrice: 오늘 국내 1g/3.75g, 국제가(XAU/USD), 환율, 스팟원화, 함축 프리미엄
- * - historicalPrices: 최근 7일 일별 시세 (차트·전일대비용)
- * - priceChange, priceChangePercent: 전일 대비 변동
- * - ma5, ma20: 5일·7일(또는 20일) 이동평균
- * - recommendation: 'buy' | 'hold' | 'sell' (현재가 vs MA5·MA20)
- * - predictedPrice, predictedChangePercent, predictedSeries: 다음 거래일 예상가·변동률·시계열
- * - source: 데이터 소스 정보 (goldPrice, exchangeRate, history, domesticOverride)
- * @returns {Object} MarketData JSON
- */
 app.get('/api/market', async (req, res) => {
   try {
     const data = await buildMarketData();
@@ -42,12 +77,27 @@ app.get('/api/market', async (req, res) => {
   }
 });
 
-/**
- * GET /api/health
- * 헬스체크. 항상 200 + { ok: true } 반환. (로드밸런서·모니터링용)
- */
-app.get('/api/health', (_req, res) => res.json({ ok: true }));
+app.get('/api/health', (_, res) => res.json({ ok: true }));
 
-app.listen(PORT, () => {
-  console.log(`Gold Advisor API running at http://localhost:${PORT}`);
-});
+function run() {
+  if (useHttps) {
+    try {
+      const options = {
+        key: fs.readFileSync(keyPath),
+        cert: fs.readFileSync(certPath),
+      };
+      https.createServer(options, app).listen(port, () => {
+        console.log(`Gold Advisor API (HTTPS) at https://localhost:${port}`);
+      });
+    } catch (err) {
+      console.error('HTTPS 인증서 로드 실패:', err.message);
+      process.exit(1);
+    }
+  } else {
+    app.listen(port, () => {
+      console.log(`Gold Advisor API at http://localhost:${port}`);
+    });
+  }
+}
+
+run();

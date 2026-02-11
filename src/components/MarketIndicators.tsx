@@ -44,30 +44,30 @@ export function MarketIndicators({ currentPrice }: MarketIndicatorsProps) {
   ];
 
   return (
-    <div className="rounded-xl p-6 bg-card border border-border">
-      <h3 className="text-lg font-semibold text-foreground mb-6">시장 지표</h3>
+    <div className="rounded-xl p-4 sm:p-6 bg-card border border-border">
+      <h3 className="text-base sm:text-lg font-semibold text-foreground mb-4 sm:mb-6">시장 지표</h3>
 
-      <div className="space-y-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
         {indicators.map((indicator, index) => (
           <div
             key={index}
-            className="flex items-center gap-4 p-3 rounded-lg bg-secondary/30 hover:bg-secondary/50 transition-colors"
+            className="flex items-center gap-3 sm:gap-4 p-3 rounded-lg bg-secondary/30 hover:bg-secondary/50 transition-colors min-w-0"
           >
-            <div className="p-2 rounded-lg bg-primary/10">
+            <div className="flex-shrink-0 p-2 rounded-lg bg-primary/10">
               <indicator.icon className="w-4 h-4 text-primary" />
             </div>
-            <div className="flex-1">
-              <p className="text-xs text-muted-foreground">{indicator.label}</p>
-              <p className="text-lg font-semibold text-foreground">{indicator.value}</p>
+            <div className="flex-1 min-w-0">
+              <p className="text-[11px] sm:text-xs text-muted-foreground truncate">{indicator.label}</p>
+              <p className="text-base sm:text-lg font-semibold text-foreground truncate">{indicator.value}</p>
             </div>
-            <p className="text-xs text-muted-foreground">{indicator.subLabel}</p>
+            <p className="flex-shrink-0 text-[10px] sm:text-xs text-muted-foreground">{indicator.subLabel}</p>
           </div>
         ))}
       </div>
 
-      <div className="mt-6 p-4 rounded-lg bg-secondary/20 border border-border">
-        <p className="text-xs text-muted-foreground mb-2">💡 국내 금 시세 계산 공식</p>
-        <p className="text-xs text-foreground/80 font-mono">
+      <div className="mt-4 sm:mt-6 p-3 sm:p-4 rounded-lg bg-secondary/20 border border-border">
+        <p className="text-[11px] sm:text-xs text-muted-foreground mb-1.5 sm:mb-2">💡 국내 금 시세 계산 공식</p>
+        <p className="text-[11px] sm:text-xs text-foreground/80 font-mono break-words">
           국내가(1g) = (국제가/31.1035) × 환율 × (1+프리미엄)
         </p>
       </div>

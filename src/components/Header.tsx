@@ -19,17 +19,17 @@ interface HeaderProps {
 
 export function Header({ lastUpdated, onRefresh, isFallbackData }: HeaderProps) {
   return (
-    <header className="border-b border-border bg-card/50 backdrop-blur-sm sticky top-0 z-10">
-      <div className="container mx-auto px-4 py-4">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="p-2 rounded-lg gradient-gold">
-              <Coins className="w-6 h-6 text-primary-foreground" />
+    <header className="border-b border-border bg-card/50 backdrop-blur-sm sticky top-0 z-10 safe-area-inset-top">
+      <div className="container mx-auto px-3 sm:px-4 py-3 sm:py-4 max-w-7xl">
+        <div className="flex items-center justify-between gap-2 min-h-11">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+            <div className="flex-shrink-0 p-1.5 sm:p-2 rounded-lg gradient-gold">
+              <Coins className="w-5 h-5 sm:w-6 sm:h-6 text-primary-foreground" />
             </div>
-            <div>
-              <h1 className="text-xl font-bold text-foreground">금 시세 AI 대시보드</h1>
-              <p className="text-xs text-muted-foreground flex items-center gap-2">
-                Korea Gold Price Dashboard
+            <div className="min-w-0">
+              <h1 className="text-base sm:text-xl font-bold text-foreground truncate">금 시세 AI 대시보드</h1>
+              <p className="text-[10px] sm:text-xs text-muted-foreground flex items-center gap-1.5 sm:gap-2 flex-wrap">
+                <span className="hidden sm:inline">Korea Gold Price Dashboard</span>
                 {isFallbackData && (
                   <span className="inline-flex px-1.5 py-0.5 rounded text-[10px] bg-amber-500/20 text-amber-400">참고 데이터</span>
                 )}
@@ -37,15 +37,17 @@ export function Header({ lastUpdated, onRefresh, isFallbackData }: HeaderProps) 
             </div>
           </div>
 
-          <div className="flex items-center gap-4">
-            <p className="text-xs text-muted-foreground">
-              마지막 업데이트: {lastUpdated}
+          <div className="flex items-center gap-2 sm:gap-4 flex-shrink-0">
+            <p className="text-[10px] sm:text-xs text-muted-foreground whitespace-nowrap">
+              <span className="hidden sm:inline">마지막 업데이트: </span>
+              {lastUpdated}
             </p>
             <button
               onClick={onRefresh}
-              className="p-2 rounded-lg bg-secondary hover:bg-secondary/80 transition-colors group"
+              aria-label="새로고침"
+              className="min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 p-2.5 sm:p-2 rounded-lg bg-secondary hover:bg-secondary/80 active:bg-secondary/70 transition-colors group touch-manipulation"
             >
-              <RefreshCw className="w-4 h-4 text-muted-foreground group-hover:text-foreground transition-colors" />
+              <RefreshCw className="w-5 h-5 sm:w-4 sm:h-4 text-muted-foreground group-hover:text-foreground transition-colors" />
             </button>
           </div>
         </div>

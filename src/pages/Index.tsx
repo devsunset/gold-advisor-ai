@@ -119,12 +119,12 @@ const Index = () => {
     <div className="min-h-screen bg-background">
       <Header lastUpdated={lastUpdated} onRefresh={loadData} isFallbackData={usedFallback || serverSource?.goldPrice === 'default' || serverSource?.exchangeRate === 'default' || serverSource?.history === 'simulated'} />
 
-      <main className="container mx-auto px-4 py-8">
+      <main className="container mx-auto px-3 sm:px-4 py-5 sm:py-8 max-w-7xl">
         {/* 상단: 실제 시세 | 예측 시세 | AI 분석 리포트 | 이평선·현재가 4패널 (높이 동일, 1·2·4번 하단 여백) */}
-        <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 mb-8 items-stretch">
-          <article className="rounded-lg bg-card border border-border p-4 w-full flex flex-col min-h-0">
-            <div className="flex flex-wrap items-center gap-1.5 mb-3">
-              <h2 className="text-base font-semibold text-foreground">실제 현재 시세</h2>
+        <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 mb-5 sm:mb-8 items-stretch">
+          <article className="rounded-lg bg-card border border-border p-3 sm:p-4 w-full flex flex-col min-h-0">
+            <div className="flex flex-wrap items-center gap-1.5 mb-2 sm:mb-3">
+              <h2 className="text-sm sm:text-base font-semibold text-foreground">실제 현재 시세</h2>
               <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-gold/15 text-gold border border-gold/30">{sourceLabel}</span>
             </div>
             <PriceCard
@@ -138,9 +138,9 @@ const Index = () => {
             <div className="flex-1 min-h-4" aria-hidden />
           </article>
 
-          <article className="rounded-lg bg-card border border-border p-4 w-full flex flex-col min-h-0">
-            <h2 className="text-base font-semibold text-foreground mb-0.5">예측 시세</h2>
-            <p className="text-[11px] text-muted-foreground mb-3">다음 거래일 예상가(1g 기준)</p>
+          <article className="rounded-lg bg-card border border-border p-3 sm:p-4 w-full flex flex-col min-h-0">
+            <h2 className="text-sm sm:text-base font-semibold text-foreground mb-0.5">예측 시세</h2>
+            <p className="text-[11px] text-muted-foreground mb-2 sm:mb-3">다음 거래일 예상가(1g 기준)</p>
             <PriceCard
               title="내일 예상 1g"
               price={predictedPrice}
@@ -151,7 +151,7 @@ const Index = () => {
             <div className="flex-1 min-h-4" aria-hidden />
           </article>
 
-          <article className="rounded-lg bg-card border border-border p-4 w-full flex flex-col min-h-0">
+          <article className="rounded-lg bg-card border border-border p-3 sm:p-4 w-full flex flex-col min-h-0">
             <AIRecommendation
               recommendation={recommendation}
               predictedPrice={predictedPrice}
@@ -160,7 +160,7 @@ const Index = () => {
             />
           </article>
 
-          <article className="rounded-lg bg-card border border-border p-4 w-full flex flex-col min-h-0">
+          <article className="rounded-lg bg-card border border-border p-3 sm:p-4 w-full flex flex-col min-h-0">
             <MovingAveragePanel
               ma5={ma5}
               ma20={ma20}
@@ -171,7 +171,7 @@ const Index = () => {
         </section>
 
         {/* 중간: 차트 */}
-        <section className="mb-8">
+        <section className="mb-5 sm:mb-8">
           <GoldPriceChart
             data={historicalPrices}
             predictedSeries={marketData.predictedSeries}
@@ -187,8 +187,8 @@ const Index = () => {
           <MarketIndicators currentPrice={currentPrice} />
         </section>
 
-        <footer className="mt-12 p-4 rounded-lg bg-secondary/20 border border-border">
-          <p className="text-xs text-muted-foreground text-center">
+        <footer className="mt-8 sm:mt-12 p-3 sm:p-4 rounded-lg bg-secondary/20 border border-border">
+          <p className="text-[11px] sm:text-xs text-muted-foreground text-center leading-relaxed">
             ⚠️ 본 서비스는 투자 권유가 아니며, 실제 투자 결정은 개인의 판단과 책임하에 이루어져야 합니다.
             표시된 가격은 참고용이며 실제 거래가와 차이가 있을 수 있습니다.
           </p>

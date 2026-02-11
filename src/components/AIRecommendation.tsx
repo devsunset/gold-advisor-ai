@@ -88,8 +88,8 @@ export function AIRecommendation({
 
       <div className="p-2.5 rounded-lg bg-secondary/50">
         <p className="text-[11px] text-muted-foreground mb-1">내일 예상 가격</p>
-        <div className="flex items-baseline gap-2">
-          <span className="text-xl font-bold text-foreground">{formatKRW(predictedPrice)}</span>
+        <div className="flex items-baseline gap-2 flex-wrap">
+          <span className="text-lg sm:text-xl font-bold text-foreground">{formatKRW(predictedPrice)}</span>
           <span className={`text-xs font-semibold ${predictedChangePercent >= 0 ? 'text-red-600 dark:text-red-400' : 'text-blue-600 dark:text-blue-400'}`}>
             {formatPercent(predictedChangePercent)}
           </span>

@@ -36,7 +36,7 @@ export function PriceCard({ title, price, change, changePercent, isMain = false,
       </div>
 
       <div className="space-y-0.5">
-        <p className={`font-bold tracking-tight ${isMain ? 'text-2xl text-gold' : 'text-xl text-foreground'}`}>
+        <p className={`font-bold tracking-tight ${isMain ? 'text-xl sm:text-2xl text-gold' : 'text-lg sm:text-xl text-foreground'}`}>
           {formatKRW(price)}
         </p>
         <p className={`text-xs ${isPositive ? 'text-red-600 dark:text-red-400' : 'text-blue-600 dark:text-blue-400'}`}>

@@ -20,7 +20,7 @@ export function MovingAveragePanel({ ma5, ma20, currentPrice }: MovingAveragePan
         <div className="p-1.5 rounded-md bg-primary/10">
           <LineChart className="w-4 h-4 text-primary" />
         </div>
-        <h3 className="text-base font-semibold text-foreground">이평선·현재가</h3>
+        <h3 className="text-sm sm:text-base font-semibold text-foreground">이평선·현재가</h3>
       </div>
 
       <div className="grid grid-cols-2 gap-2 mb-2">

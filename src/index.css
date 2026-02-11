@@ -69,13 +69,23 @@
     @apply border-border;
   }
 
+  html {
+    overflow-x: hidden;
+  }
+
   body {
     @apply bg-background text-foreground font-sans antialiased;
     font-family: 'Inter', sans-serif;
+    overflow-x: hidden;
+    min-width: 0;
   }
 }
 
 @layer utilities {
+  .safe-area-inset-top {
+    padding-top: env(safe-area-inset-top, 0);
+  }
+
   .gold-glow {
     box-shadow: var(--gold-glow);
   }
