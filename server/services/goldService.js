@@ -11,6 +11,11 @@
  * - 일별 시세: m.stock front-api/marketIndex/prices (M04020000 국내, GCcv1 국제)
  * - 실시간/폴백: 네이버 금시세 HTML 크롤링, open.er-api.com 환율
  *
+ * 네이버 차단 우회
+ * - 요청마다 랜덤 User-Agent·Referer (getRandomNaverHeaders)
+ * - 네이버 도메인 요청 전 400~900ms 지연, 그 외 150~450ms (fetchWithTimeoutRetry)
+ * - 네이버 4건 요청을 0/400/800/1200ms 스태거링으로 동시 폭주 방지 (buildMarketData)
+ *
  * @module server/services/goldService
  */
 import fetch from 'node-fetch';
@@ -40,9 +45,33 @@ const COMMON_HEADERS = {
   'Cache-Control': 'no-cache',
   'Pragma': 'no-cache',
 };
+
+/** 네이버 차단 우회: 요청마다 다른 User-Agent·Referer로 랜덤 사용 */
+const NAVER_USER_AGENTS = [
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/119.0.0.0 Safari/537.36',
+  'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+  'Mozilla/5.0 (Linux; Android 13; SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36',
+  'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1',
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:121.0) Gecko/20100101 Firefox/121.0',
+];
+const NAVER_REFERERS = [NAVER_ROOT, FINANCE_ROOT, 'https://m.stock.naver.com/marketindex/', 'https://finance.naver.com/marketindex/'];
+
+/** 네이버 요청 시 호출마다 다른 UA·Referer 반환 (차단 우회) */
+function getRandomNaverHeaders(accept = 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8') {
+  const ua = NAVER_USER_AGENTS[Math.floor(Math.random() * NAVER_USER_AGENTS.length)];
+  const referer = NAVER_REFERERS[Math.floor(Math.random() * NAVER_REFERERS.length)];
+  return {
+    Accept: accept,
+    'User-Agent': ua,
+    Referer: referer,
+    ...COMMON_HEADERS,
+  };
+}
+
 const NAVER_HEADERS = {
   'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-  'User-Agent': 'Mozilla/5.0 (Linux; Android 10; SM-G975F) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.120 Mobile Safari/537.36',
+  'User-Agent': NAVER_USER_AGENTS[0],
   'Referer': NAVER_ROOT,
   ...COMMON_HEADERS,
 };
@@ -79,14 +108,16 @@ function sleep(ms) {
 
 /**
  * 네이버 크롤링 안정화를 위한 fetch 래퍼
- * - 요청 전 짧은 지연(jitter)로 트래픽 패턴 완화
+ * - 요청 전 지연(jitter): 네이버 도메인은 400~900ms, 그 외 150~450ms (차단 우회)
  * - 403/429/5xx 에 대해 제한적으로 재시도
  */
 async function fetchWithTimeoutRetry(url, opts = {}, retries = 2) {
   const method = (opts.method ?? 'GET').toUpperCase();
   if (method === 'GET') {
-    // 150~450ms 랜덤 지연 (너무 공격적인 연속 호출 방지)
-    await sleep(150 + Math.floor(Math.random() * 300));
+    const isNaver = typeof url === 'string' && (url.includes('naver.com') || url.includes('naver.co.kr'));
+    const minMs = isNaver ? 400 : 150;
+    const rangeMs = isNaver ? 500 : 300;
+    await sleep(minMs + Math.floor(Math.random() * rangeMs));
   }
 
   let lastRes = null;
@@ -119,7 +150,7 @@ async function fetchNaverDomesticGoldDailyPrices() {
     url.searchParams.set('reutersCode', 'M04020000');
     url.searchParams.set('page', '1');
 
-    const res = await fetchWithTimeoutRetry(url.toString(), { headers: { ...NAVER_HEADERS, Accept: 'application/json' } }, 2);
+    const res = await fetchWithTimeoutRetry(url.toString(), { headers: getRandomNaverHeaders('application/json') }, 2);
     if (!res.ok) return null;
     const data = await res.json();
     const list = Array.isArray(data?.result) ? data.result : [];
@@ -153,7 +184,7 @@ async function fetchNaverInternationalGoldDailyPrices() {
     url.searchParams.set('reutersCode', 'GCcv1');
     url.searchParams.set('page', '1');
 
-    const res = await fetchWithTimeoutRetry(url.toString(), { headers: { ...NAVER_HEADERS, Accept: 'application/json' } }, 2);
+    const res = await fetchWithTimeoutRetry(url.toString(), { headers: getRandomNaverHeaders('application/json') }, 2);
     if (!res.ok) return null;
     const data = await res.json();
     const list = Array.isArray(data?.result) ? data.result : [];
@@ -193,7 +224,7 @@ function todayKST() {
  */
 async function fetchNaverInternationalGold() {
   try {
-    const res = await fetchWithTimeoutRetry(NAVER_INTERNATIONAL_GOLD_URL, { headers: NAVER_HEADERS }, 2);
+    const res = await fetchWithTimeoutRetry(NAVER_INTERNATIONAL_GOLD_URL, { headers: getRandomNaverHeaders() }, 2);
     if (!res.ok) return null;
     const html = await res.text();
     // USD/OZS 또는 USD/OZ 형식: 숫자(쉼표 가능) + 소수점
@@ -221,7 +252,7 @@ async function fetchNaverInternationalGold() {
  */
 async function fetchNaverDomesticGold() {
   try {
-    const res = await fetchWithTimeoutRetry(NAVER_DOMESTIC_GOLD_URL, { headers: NAVER_HEADERS }, 2);
+    const res = await fetchWithTimeoutRetry(NAVER_DOMESTIC_GOLD_URL, { headers: getRandomNaverHeaders() }, 2);
     if (!res.ok) return null;
     const html = await res.text();
     const numPattern = /([0-9]{1,3}(?:,[0-9]{3})+)|([0-9]{2,6})/g;
@@ -366,17 +397,27 @@ function predictNext(prices, dxyEffect = 0) {
  *
  * @returns {Promise<Object>} currentPrice, historicalPrices, priceChange, ma5, ma20, recommendation, predictedPrice, predictedSeries, source 등
  */
+/** ms 후에 resolve하는 Promise (네이버 요청 스태거링용) */
+function delay(ms) {
+  return new Promise((r) => setTimeout(r, ms));
+}
+
 export async function buildMarketData() {
   const now = new Date();
   const today = todayKST();
 
-  // 1) 외부 데이터 병렬 수집
+  // 1) 외부 데이터 수집 — 환율은 즉시, 네이버 4건은 400ms 간격으로 스태거 (동시 폭주 방지·차단 우회)
+  const pRate = fetchExchangeRate();
+  const pIntl = delay(0).then(() => fetchNaverInternationalGold());
+  const pDom = delay(400).then(() => fetchNaverDomesticGold());
+  const pDomDaily = delay(800).then(() => fetchNaverDomesticGoldDailyPrices());
+  const pIntlDaily = delay(1200).then(() => fetchNaverInternationalGoldDailyPrices());
   const [naverInternational, naverDomestic, krwPerUsd, dailyQuote, internationalDaily] = await Promise.all([
-    fetchNaverInternationalGold(),
-    fetchNaverDomesticGold(),
-    fetchExchangeRate(),
-    fetchNaverDomesticGoldDailyPrices(),
-    fetchNaverInternationalGoldDailyPrices(),
+    pIntl,
+    pDom,
+    pRate,
+    pDomDaily,
+    pIntlDaily,
   ]);
   const dailyQuoteSource = dailyQuote != null && dailyQuote.length >= 2 ? 'naver(m.stock 일별시세 front-api)' : null;
   // 국제금 일별: 날짜 → USD/oz 맵 (국내 일별과 날짜 매칭용)
