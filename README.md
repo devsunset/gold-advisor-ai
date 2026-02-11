@@ -48,12 +48,13 @@ cd server
 
 | 목적 | 명령 예시 |
 |------|-----------|
-| HTTP, 기본 포트 3001 | `node index.js` |
-| HTTP, 포트 지정 | `node index.js 3002` |
-| HTTPS | `node index.js 3443 --https --cert ./certificate.crt --key ./private.key` |
-| HTTPS(자서명, 검증 비활성화) | `NODE_TLS_REJECT_UNAUTHORIZED=0 node index.js 3443 --https --cert ./certificate.crt --key ./private.key` |
+| HTTP, 기본 포트 9443 | `node index.js` |
+| HTTP, 포트 지정 | `node index.js 8080` |
+| HTTPS | `node index.js 9443 --https --cert /workspace/app/ssl/certificate.crt --key /workspace/app/ssl/private.key` |
+| HTTPS(자서명, 검증 비활성화) | `NODE_TLS_REJECT_UNAUTHORIZED=0 node index.js 9443 --https --cert /workspace/app/ssl/certificate.crt --key /workspace/app/ssl/private.key` |
 
-- 개발 시 워치: `npm run dev` (인자 없음 → HTTP 3001). 포트/HTTPS 쓰려면 `node index.js ...` 직접 실행.
+- 개발 시 워치: `npm run dev` (인자 없음 → HTTP 9443). 포트/HTTPS 쓰려면 `node index.js ...` 직접 실행.
+- **스크립트**: `./start.sh` 기동, `./stop.sh` 중지, `./restart.sh` 재시작 (server 폴더에서 실행).
 
 ### 3. 프론트 기동 (터미널 2)
 
@@ -62,7 +63,7 @@ npm run dev
 ```
 
 - **주소**: http://127.0.0.1:8080  
-- `/api` → Vite 프록시로 `http://127.0.0.1:3001` 전달. 서버를 다른 포트/HTTPS로 띄웠으면 `vite.config.ts`의 proxy `target` 수정.
+- `/api` → Vite 프록시로 `http://127.0.0.1:9443` 전달. 서버를 다른 포트/HTTPS로 띄웠으면 `vite.config.ts`의 proxy `target` 수정.
 
 ### 한 터미널에서
 
@@ -96,7 +97,10 @@ gold-advisor-ai/
 │   └── test/
 ├── server/
 │   ├── services/           # goldService.js (시세·추천·예상가·함축 프리미엄)
-│   └── index.js            # Express, 인자로 포트/HTTPS/인증서 지정
+│   ├── index.js            # Express, 인자로 포트/HTTPS/인증서 지정 (기본 포트 9443)
+│   ├── start.sh            # 서버 기동 (9443, HTTP/HTTPS 자동)
+│   ├── stop.sh             # 서버 중지
+│   └── restart.sh          # 서버 재시작
 ├── docs/                   # screenshot.png, SOURCE_ANALYSIS.md
 ├── public/
 └── index.html
@@ -111,7 +115,7 @@ gold-advisor-ai/
 ### 아키텍처
 
 ```
-[브라우저] ←→ [Vite :8080] ←→ [Express :3001] ←→ [네이버·환율 API]
+[브라우저] ←→ [Vite :8080] ←→ [Express :9443] ←→ [네이버·환율 API]
                     GET /api/market → buildMarketData() → MarketData JSON
                     Index 1분마다 재요청 → 4패널·차트·시장지표
 ```

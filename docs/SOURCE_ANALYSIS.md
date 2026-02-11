@@ -3,7 +3,7 @@
 ## 1. 전체 아키텍처
 
 ```
-[브라우저]  ←→  [Vite 프론트엔드 :8080]  ←→  [Express API :3001]  ←→  [외부 API]
+[브라우저]  ←→  [Vite 프론트엔드 :8080]  ←→  [Express API :9443]  ←→  [외부 API]
                     │                              │
                     │  GET /api/market             │  buildMarketData()
                     │  (5초 타임아웃)               │  → 네이버·환율 병렬 수집

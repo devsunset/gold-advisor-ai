@@ -2,13 +2,13 @@
  * 금 시세 API 서버 (Express)
  *
  * 사용법 (인자만 사용, 환경 변수 없음)
- *   node index.js [port]                    → HTTP, port 기본 3001
+ *   node index.js [port]                    → HTTP, port 기본 9443
  *   node index.js [port] --https --cert <인증서경로> --key <비밀키경로>  → HTTPS
  *
  * 예시
  *   node index.js
  *   node index.js 3002
- *   node index.js 3443 --https --cert ./certificate.crt --key ./private.key
+ *   node index.js 9443 --https --cert /workspace/app/ssl/certificate.crt --key /workspace/app/ssl/private.key
  *
  * API: GET /api/market (시세·추천·예상가), GET /api/health (헬스체크)
  * CORS: origin *, methods GET/OPTIONS
@@ -19,7 +19,7 @@ import express from 'express';
 import cors from 'cors';
 import { buildMarketData } from './services/goldService.js';
 
-const DEFAULT_PORT = 3001;
+const DEFAULT_PORT = 9443;
 
 function parseArgs() {
   const argv = process.argv.slice(2);
