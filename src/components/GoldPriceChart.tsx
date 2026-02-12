@@ -1,5 +1,5 @@
 /**
- * 7일 금 시세 추이 라인 차트 (GoldPriceChart)
+ * 10일 금 시세 추이 라인 차트 (GoldPriceChart)
  *
  * - 라인: 국내 시세(원/g), 국제금(원/g 환산), 예측 시세(내일), MA5, MA20. 색상·대시로 구분.
  * - Y축 단일(원화): 국제금은 currentExchangeRate로 원/g 환산. 툴팁에 환산원화 + 원본 USD/oz.
@@ -47,7 +47,7 @@ export function GoldPriceChart({ data, predictedSeries, predictedPrice, currentP
     const intlKrw1g = fx != null && intlUsd != null ? Math.round((intlUsd * fx) / OUNCE_TO_GRAM) : null;
     // MA5·MA20: 첫 날부터 표시. 데이터가 부족한 구간은 1일~N일 누적 평균(확장 이평)으로 채움
     const ma5Period = Math.min(5, index + 1);
-    const ma20Period = Math.min(7, index + 1); // 7일 데이터 한도 내에서 20일 대신 7일 이평
+    const ma20Period = Math.min(10, index + 1); // 10일 데이터 한도 내에서 20일 대신 10일 이평
     return {
       date: item.date.slice(5), // YYYY-MM-DD → MM-DD
       실제시세: item.domesticPrice1g,

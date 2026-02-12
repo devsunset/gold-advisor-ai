@@ -48,8 +48,8 @@
 | `fetchNaverInternationalGold()` | 네이버 국제금(GCcv1) HTML | USD/oz 1개 또는 null |
 | `fetchNaverDomesticGold()` | 네이버 국내금(M04020000) HTML | 원/g 현재가·전일가 등 또는 null |
 | `fetchExchangeRate()` | 네이버 FX_USDKRW → investing → open.er-api | KRW/USD + 변동·시각·실시간(네이버 성공 시) |
-| `fetchNaverDomesticGoldDailyPrices()` | m.stock front-api (M04020000) | 7일치 { date, price1g } 또는 null |
-| `fetchNaverInternationalGoldDailyPrices()` | m.stock front-api (GCcv1) | 7일치 { date, priceUsdOz } 또는 null |
+| `fetchNaverDomesticGoldDailyPrices()` | m.stock front-api (M04020000) | 10일치 { date, price1g } 또는 null |
+| `fetchNaverInternationalGoldDailyPrices()` | m.stock front-api (GCcv1) | 10일치 { date, priceUsdOz } 또는 null |
 
 - **일별 시세**: 네이버 `front-api/marketIndex/prices` JSON (국내 KRX 종가, 국제 COMEX 종가).
 - **환율**: 네이버 m.stock FX_USDKRW 우선(변동·시각·실시간), 실패 시 investing.com → open.er-api. **실시간/폴백**: 국제금·국내금 HTML 크롤링, 환율 실패 시 1468 등 기본값.
@@ -74,16 +74,16 @@
 - **클램프**: -5% ~ 25%.  
   스팟 또는 국내가가 없으면 1.5% 기본값 사용.
 
-#### 2.2.5 7일 히스토리
+#### 2.2.5 10일 히스토리
 
 - **일별 API 성공 시**: `dailyQuote`를 과거→최근 순으로 쓰고, 날짜별로 국제금 일별(USD/oz) 매칭(`prevDay` 등으로 미국 거래일 보정). 마지막 행 국제금만 실시간 크롤링 값으로 갱신.
-- **일별 API 실패 시**: 오늘 포함 7일 가짜 시계열 생성(현재가·basePrice 반복).
+- **일별 API 실패 시**: 오늘 포함 10일 가짜 시계열 생성(현재가·basePrice 반복).
 
 #### 2.2.6 계산·추천·예상가
 
 - **전일 대비**: `priceChange` = 현재 1g - 전일 1g, `priceChangePercent` = 전일 대비 변동률.
 - **MA5**: 최근 5일 1g 가격 평균.  
-  **MA20**: 데이터가 7일뿐이면 **7일 이평** (이름만 MA20, 차트·4번째 패널과 통일).
+  **MA20**: 데이터가 10일뿐이면 **10일 이평** (이름만 MA20, 차트·4번째 패널과 통일).
 - **추천 (getRecommendation)**  
   - 현재가 < MA5 이고 < MA20 → `'buy'`  
   - 현재가 > MA5 이고 > MA20 → `'sell'`  
@@ -97,7 +97,7 @@
 #### 2.2.7 반환 JSON 구조 (요약)
 
 - `currentPrice`: date, internationalPrice, internationalPriceUsdOz, exchangeRate, spotPricePerGramKRW, **domesticPremium**, domesticPrice1g, domesticPrice375g
-- `historicalPrices`: 7일치 일별 (date, 국제가, 환율, domesticPrice1g, domesticPrice375g 등)
+- `historicalPrices`: 10일치 일별 (date, 국제가, 환율, domesticPrice1g, domesticPrice375g 등)
 - `priceChange`, `priceChangePercent`
 - `ma5`, `ma20`
 - `recommendation`: 'buy' | 'hold' | 'sell'
@@ -174,7 +174,7 @@
 
 - **데이터**: historicalPrices + (선택) 내일 포인트(predictedPrice, currentPrice1g, currentInternationalUsdOz, currentExchangeRate).
 - **라인**: 국내 시세(원/g), 국제금(원/g 환산, 금일 환율), 예측 시세(내일), MA5 (5일), MA20 (20일).  
-  MA20은 7일 데이터일 때 2~7일 **확장 이평**으로 그려서 라인이 보이도록 함.
+  MA20은 10일 데이터일 때 2~10일 **확장 이평**으로 그려서 라인이 보이도록 함.
 - **Y축**: 단일(원화). 국제금은 환율로 원/g 환산해 같은 축에 표시.
 - **툴팁**: 국제금 라인은 환산 원화 + 원본 USD/oz 표시.
 
@@ -198,7 +198,7 @@
    - 네이버(국내/국제 일별·HTML) + 환율 API 병렬 수집.  
    - 국내 1g = 일별 API 마지막 종가 우선.  
    - 함축 프리미엄 = (국내가/스팟원화)−1, -5%~25% 클램프.  
-   - 7일 히스토리, 전일대비, MA5·MA20(7일이면 7일 이평), buy/hold/sell, 내일 예상가·예측 시계열 계산.  
+   - 10일 히스토리, 전일대비, MA5·MA20(10일이면 10일 이평), buy/hold/sell, 내일 예상가·예측 시계열 계산.  
    - JSON 한 번에 반환.
 4. **프론트**  
    - getMarketData() → normalizeMarketData() → Index state 갱신.  

@@ -180,7 +180,7 @@ async function fetchNaverDomesticGoldDailyPrices() {
  * 네이버(m.stock) 국제금(GCcv1) "일별 시세" JSON → 날짜별 종가(USD/oz) 추출
  * - 내부 API: /front-api/marketIndex/prices?category=metals&reutersCode=GCcv1&page=1
  * - 미국 거래일 기준 날짜(localTradedAt)로 반환됨.
- * @returns {Promise<Array<{ date: string, priceUsdOz: number }>|null>} 과거→최근 순 7일치, null이면 실패
+ * @returns {Promise<Array<{ date: string, priceUsdOz: number }>|null>} 과거→최근 순 10일치, null이면 실패
  */
 async function fetchNaverInternationalGoldDailyPrices() {
   try {
@@ -474,7 +474,7 @@ function predictNext(prices, dxyEffect = 0) {
  * 1) 병렬 수집: 국제금(GCcv1), 국내금(M04020000), 환율(네이버→investing→open.er-api), 국내/국제 일별 시세
  * 2) 현재가: 국내 1g = 일별 API 마지막 종가 우선, 없으면 크롤링·폴백 계산
  * 3) 함축 프리미엄: (국내가/스팟원화)−1, −5%~25% 클램프
- * 4) 7일 히스토리, 전일대비, MA5/MA20, 추천(buy/hold/sell), 내일 예상가(predictNext), 예측 시계열(MA5 스무딩)
+ * 4) 10일 히스토리, 전일대비, MA5/MA20, 추천(buy/hold/sell), 내일 예상가(predictNext), 예측 시계열(MA5 스무딩)
  *
  * @returns {Promise<Object>} currentPrice(환율 상세 포함), historicalPrices, priceChange, ma5, ma20, recommendation, predictedPrice, predictedSeries, source
  */
