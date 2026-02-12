@@ -9,11 +9,11 @@ React + Vite 프론트엔드와 Node.js(Express) 백엔드로 동작하는 **국
 ## 주요 기능
 
 - **현재 시세**: 국내 순금 1g (네이버·실시간 API)
-- **예측 시세**: 다음 거래일 예상 1g·변동률
+- **예측 시세**: 다음 거래일 예상 1g·변동률 (최근 4일 변동률 평균 + dxy 보정)
 - **AI 추천**: 현재가 vs MA5·MA20 → 매수/관망/매도 (빨강/금색/파랑)
-- **이평·차트**: MA5·MA20, 7일 시세 추이 + 내일 예측선
-- **시장 지표**: XAU/USD, 환율, 국내 함축 프리미엄
-- **1분 자동 갱신**, **반응형** (모바일·태블릿·데스크톱)
+- **이평·차트**: MA5·MA20(첫 날부터 확장 이평), 7일 시세 추이 + 내일 예측선만
+- **시장 지표**: XAU/USD, 국제금 원화 환산, 원/달러 환율(변동·시각·실시간), 국내 함축 프리미엄
+- **5초 자동 갱신**, **반응형** (모바일·태블릿·데스크톱)
 
 ---
 
@@ -23,7 +23,7 @@ React + Vite 프론트엔드와 Node.js(Express) 백엔드로 동작하는 **국
 |------|------|
 | 프론트 | React 18, TypeScript, Vite, Tailwind, Recharts, shadcn/ui, React Router |
 | 백엔드 | Node.js, Express, cors |
-| 데이터 | 네이버 금시세(일별·현재가), open.er-api.com(환율) |
+| 데이터 | 네이버 m.stock(금시세·일별·환율 FX_USDKRW), investing.com·open.er-api.com(환율 폴백) |
 
 ---
 
@@ -50,10 +50,10 @@ cd server
 |------|-----------|
 | HTTP, 기본 포트 9443 | `node index.js` |
 | HTTP, 포트 지정 | `node index.js 8080` |
-| HTTPS | `node index.js 9443 --https --cert /workspace/app/ssl/certificate.crt --key /workspace/app/ssl/private.key` |
-| HTTPS(자서명, 검증 비활성화) | `NODE_TLS_REJECT_UNAUTHORIZED=0 node index.js 9443 --https --cert /workspace/app/ssl/certificate.crt --key /workspace/app/ssl/private.key` |
+| HTTPS | `node index.js 9443 --https --cert /path/certificate.crt --key /path/private.key` |
+| HTTPS(자서명, 검증 비활성화) | `NODE_TLS_REJECT_UNAUTHORIZED=0 node index.js 9443 --https --cert ... --key ...` |
 
-- 개발 시 워치: `npm run dev` (인자 없음 → HTTP 9443). 포트/HTTPS 쓰려면 `node index.js ...` 직접 실행.
+- 개발 시 워치: `npm run dev` (인자 없음 → HTTP 9443).
 - **스크립트**: `./start.sh` 기동, `./stop.sh` 중지, `./restart.sh` 재시작 (server 폴더에서 실행).
 
 ### 3. 프론트 기동 (터미널 2)
@@ -78,7 +78,7 @@ npm run dev
 
 | 메서드 | 경로 | 설명 |
 |--------|------|------|
-| GET | `/api/market` | 시세·추천·예상가 전체 (MarketData JSON) |
+| GET | `/api/market` | 시세·추천·예상가·환율 상세 전체 (MarketData JSON) |
 | GET | `/api/health` | 헬스체크 `{ ok: true }` |
 
 - **CORS**: origin `*`, methods `GET`·`OPTIONS`, headers `Accept`·`Origin`
@@ -96,11 +96,9 @@ gold-advisor-ai/
 │   ├── pages/              # Index.tsx, NotFound.tsx
 │   └── test/
 ├── server/
-│   ├── services/           # goldService.js (시세·추천·예상가·함축 프리미엄)
-│   ├── index.js            # Express, 인자로 포트/HTTPS/인증서 지정 (기본 포트 9443)
-│   ├── start.sh            # 서버 기동 (9443, HTTP/HTTPS 자동)
-│   ├── stop.sh             # 서버 중지
-│   └── restart.sh          # 서버 재시작
+│   ├── services/           # goldService.js (시세·환율·추천·예상가·함축 프리미엄)
+│   ├── index.js            # Express, 인자로 포트/HTTPS/인증서 지정 (기본 9443)
+│   ├── start.sh / stop.sh / restart.sh
 ├── docs/                   # screenshot.png, SOURCE_ANALYSIS.md
 ├── public/
 └── index.html
@@ -117,12 +115,12 @@ gold-advisor-ai/
 ```
 [브라우저] ←→ [Vite :8080] ←→ [Express :9443] ←→ [네이버·환율 API]
                     GET /api/market → buildMarketData() → MarketData JSON
-                    Index 1분마다 재요청 → 4패널·차트·시장지표
+                    Index 5초마다 재요청 → 4패널·차트·시장지표
 ```
 
 ### 데이터 흐름
 
-1. **서버** `buildMarketData()`: 네이버(국내/국제 일별·HTML) + 환율 API 병렬 수집 → 국내 1g·함축 프리미엄·7일 히스토리·MA5·MA20·추천·내일 예상가 계산 → JSON 한 번에 반환.
+1. **서버** `buildMarketData()`: 네이버(국내/국제 일별·실시간·환율 FX_USDKRW) + 폴백(investing·open.er-api) 병렬 수집 → 국내 1g·함축 프리미엄·7일 히스토리·MA5·MA20·추천·내일 예상가·환율 상세(변동·시각·실시간) 계산 → JSON 반환.
 2. **프론트** `getMarketData()` → `normalizeMarketData()` → 상태 갱신 → 4패널·차트·시장 지표 렌더.
 
 ### 주요 공식

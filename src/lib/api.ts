@@ -1,16 +1,19 @@
 /**
  * 백엔드 시세 API 호출 모듈
  *
- * - getMarketData(): GET /api/market 호출 → MarketData 반환 (실패 시 null)
- * - 타임아웃 5초(AbortController)로 무한 대기 방지
- * - API 베이스 URL: VITE_API_URL (미설정 시 https://sunsetserver.mooo.com:9443)
+ * - getMarketData(): GET /api/market → MarketData 반환 (실패 시 null)
+ * - 타임아웃 5초(AbortController), domesticPrice375g 등 normalizeMarketData로 보정
+ * - API_BASE: DEV → http://127.0.0.1:9443, 그 외 → VITE_API_URL 또는 sunsetserver.mooo.com:9443
  *
  * @module src/lib/api
  */
 import type { GoldPrice, MarketData } from './goldCalculations';
 
-/** API 베이스 URL. VITE_API_URL 미설정 시 sunsetserver.mooo.com:9443 사용 */
-const API_BASE = import.meta.env.VITE_API_URL ?? 'https://sunsetserver.mooo.com:9443';
+/** 로컬 개발 시 127.0.0.1:9443, 그 외(빌드/배포)는 sunsetserver.mooo.com:9443 또는 VITE_API_URL */
+const API_BASE =
+  import.meta.env.DEV
+    ? 'http://127.0.0.1:9443'
+    : (import.meta.env.VITE_API_URL ?? 'https://sunsetserver.mooo.com:9443');
 /** 요청 타임아웃(ms). 초과 시 요청 중단 후 null 반환 */
 const TIMEOUT_MS = 5000;
 

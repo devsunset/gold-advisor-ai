@@ -2,11 +2,11 @@
  * 금 시세 계산 및 포맷 유틸 (프론트 공통)
  *
  * - 상수: OUNCE_TO_GRAM(31.1035), DOMESTIC_PREMIUM(1.5%)
- * - 타입: GoldPrice, DataSourceInfo, MarketData
- * - 계산: 국내 1g/3.75g, 스팟원화, 이동평균(MA), 추천(getRecommendation), 내일 예상가(predictTomorrowPrice)
+ * - 타입: GoldPrice(환율 상세 필드 포함), DataSourceInfo, MarketData
+ * - 계산: 국내 1g/3.75g, 스팟원화, MA(calculateMA), 추천(getRecommendation), 내일 예상가(predictTomorrowPrice)
  * - 포맷: formatKRW, formatPercent
  *
- * 국내 1g 시세 공식: (국제가 1oz / 31.1035) × 원/달러환율 × (1 + 국내프리미엄)
+ * 국내 1g 공식: (국제가 1oz / 31.1035) × 환율 × (1 + 프리미엄)
  *
  * @module src/lib/goldCalculations
  */
@@ -25,6 +25,14 @@ export interface GoldPrice {
   internationalPriceUsdOz?: number;
   /** 원/달러 환율 KRW/USD */
   exchangeRate: number;
+  /** 환율 변동액 (네이버 m.stock 등). 예: 0.60 */
+  exchangeChangeAmount?: number;
+  /** 환율 변동률 (%). 예: 0.04 */
+  exchangeChangePercent?: number;
+  /** 환율 시각 문자열. 예: "02.12. 09:49" */
+  exchangeTimeText?: string;
+  /** 실시간 여부 */
+  exchangeIsRealtime?: boolean;
   /** 국제 스팟 기준 1g 원화 (프리미엄 제외) */
   spotPricePerGramKRW?: number;
   /** 국내 함축 프리미엄 비율(0.015=1.5%). API 계산값 */

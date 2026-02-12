@@ -1,7 +1,7 @@
 /**
  * 금 시세 대시보드 메인 페이지
  * - 시세는 API 연동만 사용 (실패 시 오류·재시도 안내)
- * - 1g 기준 시세 카드, 7일 차트, AI 추천, 시장 지표 표시
+ * - 1g 기준 시세 카드, 10일 차트, AI 추천, 시장 지표 표시
  */
 import { useState, useEffect, useCallback } from 'react';
 import { AlertCircle, Coins, RefreshCw } from 'lucide-react';
@@ -16,8 +16,8 @@ import { MarketData } from '@/lib/goldCalculations';
 
 /**
  * 메인 페이지 컴포넌트.
- * - 마운트 시 loadData() 1회 호출, 이후 1분마다 loadData(true) 백그라운드 갱신.
- * - loadData(silent): silent=true면 로딩 스피너 없이 갱신(1분 주기용).
+ * - 마운트 시 loadData() 1회 호출, 이후 5초마다 loadData(true) 백그라운드 갱신.
+ * - loadData(silent): silent=true면 로딩 스피너 없이 갱신(주기 갱신용).
  */
 const Index = () => {
   const [marketData, setMarketData] = useState<MarketData | null>(null);
@@ -28,7 +28,7 @@ const Index = () => {
 
   /**
    * 시세 데이터 로드. API만 사용하며, 실패 시 null 유지 후 오류 화면 표시.
-   * @param silent - true면 로딩 스피너 없이 백그라운드 갱신 (1분 주기용)
+   * @param silent - true면 로딩 스피너 없이 백그라운드 갱신 (5초 주기용)
    */
   const loadData = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
@@ -57,9 +57,9 @@ const Index = () => {
     loadData();
   }, [loadData]);
 
-  /** 1분마다 시세 재요청 후 화면 다시 그리기 (백그라운드 갱신) */
+  /** 5초마다 시세 재요청 후 화면 다시 그리기 (백그라운드 갱신) */
   useEffect(() => {
-    const intervalMs = 60 * 1000;
+    const intervalMs = 5 * 1000;
     const id = setInterval(() => loadData(true), intervalMs);
     return () => clearInterval(id);
   }, [loadData]);
@@ -80,7 +80,7 @@ const Index = () => {
   if (!marketData) {
     return (
       <div className="min-h-screen bg-background flex flex-col">
-        <Header lastUpdated={lastUpdated} onRefresh={loadData} />
+        <Header lastUpdated={lastUpdated} onRefresh={() => loadData()} />
         <main className="flex-1 flex items-center justify-center px-4 py-12">
           <div className="w-full max-w-md rounded-2xl border border-border bg-card p-8 shadow-lg text-center">
             <div className="mx-auto mb-6 flex h-16 w-16 items-center justify-center rounded-full bg-destructive/10">
@@ -94,7 +94,7 @@ const Index = () => {
             </p>
             <button
               type="button"
-              onClick={loadData}
+              onClick={() => loadData()}
               className="inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-6 py-3 text-sm font-medium text-primary-foreground shadow-sm hover:bg-primary/90 transition-all hover:shadow-md active:scale-[0.98]"
             >
               <RefreshCw className="h-4 w-4" />
@@ -117,7 +117,7 @@ const Index = () => {
 
   return (
     <div className="min-h-screen bg-background">
-      <Header lastUpdated={lastUpdated} onRefresh={loadData} isFallbackData={usedFallback || serverSource?.goldPrice === 'default' || serverSource?.exchangeRate === 'default' || serverSource?.history === 'simulated'} />
+      <Header lastUpdated={lastUpdated} onRefresh={() => loadData()} isFallbackData={usedFallback || serverSource?.goldPrice === 'default' || serverSource?.exchangeRate === 'default' || serverSource?.history === 'simulated'} />
 
       <main className="container mx-auto px-3 sm:px-4 py-5 sm:py-8 max-w-7xl">
         {/* 상단: 실제 시세 | 예측 시세 | AI 분석 리포트 | 이평선·현재가 4패널 (높이 동일, 1·2·4번 하단 여백) */}

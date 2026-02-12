@@ -10,13 +10,13 @@
                     │                              │  → 현재가·히스토리·MA·추천·예상가 계산
                     │  MarketData JSON             │
                     ▼                              ▼
-              Index.tsx (1분마다 재요청)      goldService.js
+              Index.tsx (5초마다 재요청)      goldService.js
               → 4패널·차트·시장지표
 ```
 
 - **프론트엔드**: React + Vite + TypeScript. 시세는 **API만** 사용(크롤링 없음).
 - **백엔드**: Node.js + Express. `/api/market` 호출 시 **goldService.buildMarketData()** 한 번 실행.
-- **데이터 흐름**: 외부(네이버·환율 API) → 서버 집계·계산 → JSON → 프론트 표시·1분 주기 재요청.
+- **데이터 흐름**: 외부(네이버·환율 API) → 서버 집계·계산 → JSON → 프론트 표시·5초 주기 재요청.
 
 ---
 
@@ -47,12 +47,12 @@
 |------|------|------|
 | `fetchNaverInternationalGold()` | 네이버 국제금(GCcv1) HTML | USD/oz 1개 또는 null |
 | `fetchNaverDomesticGold()` | 네이버 국내금(M04020000) HTML | 원/g 현재가·전일가 등 또는 null |
-| `fetchExchangeRate()` | open.er-api.com v6/latest/USD | KRW/USD 환율 또는 null |
+| `fetchExchangeRate()` | 네이버 FX_USDKRW → investing → open.er-api | KRW/USD + 변동·시각·실시간(네이버 성공 시) |
 | `fetchNaverDomesticGoldDailyPrices()` | m.stock front-api (M04020000) | 7일치 { date, price1g } 또는 null |
 | `fetchNaverInternationalGoldDailyPrices()` | m.stock front-api (GCcv1) | 7일치 { date, priceUsdOz } 또는 null |
 
 - **일별 시세**: 네이버 `front-api/marketIndex/prices` JSON (국내 KRX 종가, 국제 COMEX 종가).
-- **실시간/폴백**: 국제금·국내금 HTML 크롤링(정규식으로 숫자 추출), 환율 실패 시 1468 등 기본값 사용.
+- **환율**: 네이버 m.stock FX_USDKRW 우선(변동·시각·실시간), 실패 시 investing.com → open.er-api. **실시간/폴백**: 국제금·국내금 HTML 크롤링, 환율 실패 시 1468 등 기본값.
 
 #### 2.2.2 네트워크·재시도
 
@@ -65,7 +65,7 @@
   - **우선**: 일별 API(`dailyQuote`) 마지막 행의 `price1g` (사용자가 보는 일별 시세와 동일).  
   - 없으면: 국내금 크롤링 `price1g` → 그래도 없으면 `(국제가/31.1035)×환율×(1+1.5%)` 로 계산.
 - **국제가(XAU/USD)**: 네이버 국제금 크롤링 값 또는 2650 등 기본값.
-- **환율**: open.er-api 값 또는 1468.
+- **환율**: 네이버 m.stock FX_USDKRW 우선, 실패 시 investing·open.er-api 또는 1468.
 
 #### 2.2.4 함축 국내 프리미엄
 

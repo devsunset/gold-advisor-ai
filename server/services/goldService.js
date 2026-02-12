@@ -2,19 +2,20 @@
  * 금 시세 조회 및 계산 서비스 (goldService)
  *
  * 역할
- * - 국내·국제 금 시세 및 환율 수집 후 대시보드용 JSON 생성 (buildMarketData)
- * - 국내 1g 시세: 네이버 일별 시세 API(KRX 종가) 우선, 없으면 국내금 페이지 크롤링
- * - 국제금: 네이버 GCcv1(COMEX) USD/oz + open.er-api 환율로 원/g 환산
- * - 함축 국내 프리미엄: (국내가/스팟원화) - 1, -5%~25% 클램프
+ * - 국내·국제 금 시세·환율 수집 후 대시보드용 JSON 생성 (buildMarketData)
+ * - 국내 1g: 네이버 일별 시세 API(KRX M04020000) 우선, 없으면 국내금 HTML 크롤링
+ * - 국제금: 네이버 GCcv1(COMEX) USD/oz, 원/g 환산은 환율로 적용
+ * - 환율: 네이버 m.stock FX_USDKRW 우선(변동·시각·실시간), 실패 시 investing.com → open.er-api
+ * - 함축 프리미엄: (국내가/스팟원화)−1, −5%~25% 클램프
  *
  * 데이터 소스
- * - 일별 시세: m.stock front-api/marketIndex/prices (M04020000 국내, GCcv1 국제)
- * - 실시간/폴백: 네이버 금시세 HTML 크롤링, open.er-api.com 환율
+ * - 일별: m.stock front-api/marketIndex/prices (M04020000, GCcv1)
+ * - 실시간: 네이버 금·환율 HTML 크롤링, open.er-api.com(investing.com) 폴백
  *
- * 네이버 차단 우회
+ * 네이버 차단 완화
  * - 요청마다 랜덤 User-Agent·Referer (getRandomNaverHeaders)
- * - 네이버 도메인 요청 전 400~900ms 지연, 그 외 150~450ms (fetchWithTimeoutRetry)
- * - 네이버 4건 요청을 0/400/800/1200ms 스태거링으로 동시 폭주 방지 (buildMarketData)
+ * - 네이버 도메인 400~900ms, 그 외 150~450ms 선지연 후 요청 (fetchWithTimeoutRetry)
+ * - buildMarketData에서 네이버 4건 0/400/800/1200ms 스태거링
  *
  * @module server/services/goldService
  */
@@ -32,8 +33,12 @@ const DOMESTIC_PREMIUM_DEFAULT = 0.015;
 /** 외부 API 요청 타임아웃(ms) */
 const FETCH_TIMEOUT_MS = 8000;
 
-/** 원/달러 환율 API (open.er-api.com) */
+/** 원/달러 환율 API (open.er-api.com, 폴백용) */
 const RATE_API = 'https://open.er-api.com/v6/latest/USD';
+/** investing.com USD/KRW 페이지 (폴백용) */
+const INVESTING_USD_KRW_URL = 'https://kr.investing.com/currencies/usd-krw';
+/** 네이버 m.stock 원/달러 환율 (1,448.60 KRW, 변동, 실시간 시각) */
+const NAVER_USD_KRW_URL = 'https://m.stock.naver.com/marketindex/exchange/FX_USDKRW';
 /** 네이버 모바일 주식 루트 (m.stock) */
 const NAVER_ROOT = 'https://m.stock.naver.com/';
 /** 네이버 파이낸스 PC 루트 */
@@ -141,7 +146,7 @@ async function fetchWithTimeoutRetry(url, opts = {}, retries = 2) {
  * 네이버(m.stock) 국내금 "일별 시세" JSON → 날짜별 종가(원/g) 추출
  * - 내부 API: /front-api/marketIndex/prices?category=metals&reutersCode=M04020000&page=1
  * - 사용자가 보는 일별 시세(예: 231,870 / 235,440 / ...)와 동일한 종가 데이터를 제공한다.
- * @returns {Promise<Array<{ date: string, price1g: number }>|null>} 과거→최근 순 7일치, null이면 실패
+ * @returns {Promise<Array<{ date: string, price1g: number }>|null>} 과거→최근 순 10일치, null이면 실패
  */
 async function fetchNaverDomesticGoldDailyPrices() {
   try {
@@ -164,8 +169,8 @@ async function fetchNaverDomesticGoldDailyPrices() {
       if (price1g >= 100000 && price1g <= 500000) rows.push({ date: dateStr, price1g });
     }
     if (rows.length < 2) return null;
-    // API는 최신→과거 순이므로, 최근 7개를 뽑아 과거→최근으로 정렬
-    return rows.slice(0, 7).reverse();
+    // API는 최신→과거 순이므로, 최근 10개를 뽑아 과거→최근으로 정렬
+    return rows.slice(0, 10).reverse();
   } catch {
     return null;
   }
@@ -198,7 +203,7 @@ async function fetchNaverInternationalGoldDailyPrices() {
       if (priceUsdOz >= 1500 && priceUsdOz <= 6000) rows.push({ date: dateStr, priceUsdOz });
     }
     if (rows.length < 2) return null;
-    return rows.slice(0, 7).reverse();
+    return rows.slice(0, 10).reverse();
   } catch {
     return null;
   }
@@ -219,7 +224,7 @@ function todayKST() {
 
 /**
  * 네이버 국제금(GCcv1) 페이지 크롤링 → USD/oz 가격 추출
- * 예: "4,097.30USD/OZS" → 4097.30
+ * 예: "5,083.50 USD/OZS" → 5083.50 (변동 "15.00 -0.29%" 등은 제외)
  * @returns {Promise<number|null>} 1oz당 USD 또는 null
  */
 async function fetchNaverInternationalGold() {
@@ -227,17 +232,19 @@ async function fetchNaverInternationalGold() {
     const res = await fetchWithTimeoutRetry(NAVER_INTERNATIONAL_GOLD_URL, { headers: getRandomNaverHeaders() }, 2);
     if (!res.ok) return null;
     const html = await res.text();
-    // USD/OZS 또는 USD/OZ 형식: 숫자(쉼표 가능) + 소수점
-    const m = html.match(/([0-9]{1,3}(?:,[0-9]{3})*(?:\.[0-9]+)?)\s*USD\/OZS?/i);
+    // 천 단위 쉼표가 있는 가격만 매칭 (5,083.50 O, 15.00 X → 변동값 제외)
+    const m = html.match(/([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]+)?)\s*USD\/OZS?/i);
     if (m) {
       const n = Number(m[1].replace(/,/g, ''));
-      if (n >= 1500 && n <= 6000) return n; // 합리적 범위
-    }
-    // 대안: "전일" 근처 숫자(USD 가격) 또는 숫자.숫자 USD 패턴
-    const alt = html.match(/([2-4],[0-9]{3}\.[0-9]{2})/);
-    if (alt) {
-      const n = Number(alt[1].replace(/,/g, ''));
       if (n >= 1500 && n <= 6000) return n;
+    }
+    // 대안: 쉼표 있는 천 단위 숫자 (2,000~9,999)
+    const alt = html.match(/([2-9],[0-9]{3}(?:\.[0-9]{2})?)/g);
+    if (alt) {
+      for (const s of alt) {
+        const n = Number(s.replace(/,/g, ''));
+        if (n >= 1500 && n <= 6000) return n;
+      }
     }
     return null;
   } catch {
@@ -306,19 +313,93 @@ function fetchWithTimeout(url, opts = {}) {
 }
 
 /**
- * 원/달러 환율(KRW per 1 USD) 조회.
- * exchangerate-api 사용. 실패 시 null 반환.
- * @returns {Promise<number|null>} KRW/USD 환율 또는 null
+ * 네이버 m.stock 원/달러 환율 페이지 파싱.
+ * 1,448.60 KRW, 0.60 +0.04%, 02.12. 09:49 실시간 추출.
+ * @returns {Promise<{ rate: number, changeAmount: number, changePercent: number, timeText: string, isRealtime: boolean }|null>}
  */
-export async function fetchExchangeRate() {
+async function fetchExchangeRateFromNaver() {
   try {
-    const res = await fetchWithTimeout(RATE_API);
+    const res = await fetchWithTimeoutRetry(NAVER_USD_KRW_URL, { headers: getRandomNaverHeaders() }, 2);
     if (!res.ok) return null;
-    const data = await res.json();
-    // open.er-api.com 응답: { result: 'success', rates: { KRW: 13xx.x } }
-    return data?.rates?.KRW ?? null;
+    const html = await res.text();
+    // 메인 환율: 1,448.60 KRW
+    const rateM = html.match(/(1[,]?[0-9]{3}\.[0-9]{2})\s*KRW/i) || html.match(/\b(1[,]?[0-9]{3}\.[0-9]{2})\b/);
+    if (!rateM) return null;
+    const rate = Number(rateM[1].replace(/,/g, ''));
+    if (rate < 1200 || rate > 1600) return null;
+
+    let changeAmount = 0;
+    let changePercent = 0;
+    const changeM = html.match(/([+-]?\d+\.?\d*)\s*([+-]?\d+\.?\d*)\s*%/);
+    if (changeM) {
+      changeAmount = Number(changeM[1]);
+      changePercent = Number(changeM[2]);
+    }
+
+    let timeText = '';
+    const timeM = html.match(/(\d{2}\.\d{2}\.\s*\d{2}:\d{2})/);
+    if (timeM) timeText = timeM[1].trim();
+    const isRealtime = /실시간/i.test(html);
+
+    return { rate, changeAmount, changePercent, timeText, isRealtime };
   } catch {
     return null;
+  }
+}
+
+/**
+ * investing.com USD/KRW 페이지에서 환율 추출 (1,449.35 형식). 폴백용.
+ * @returns {Promise<number|null>} KRW/USD 환율 또는 null
+ */
+async function fetchExchangeRateFromInvesting() {
+  try {
+    const headers = {
+      Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+      'Accept-Language': 'ko-KR,ko;q=0.9,en-US;q=0.6,en;q=0.5',
+      'User-Agent': NAVER_USER_AGENTS[Math.floor(Math.random() * NAVER_USER_AGENTS.length)],
+      Referer: 'https://kr.investing.com/',
+    };
+    const res = await fetchWithTimeoutRetry(INVESTING_USD_KRW_URL, { headers }, 1);
+    if (!res.ok) return null;
+    const html = await res.text();
+    const m = html.match(/\b(1[,]?[0-9]{3}\.[0-9]{2})\b/);
+    if (m) {
+      const n = Number(m[1].replace(/,/g, ''));
+      if (n >= 1200 && n <= 1600) return n;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 원/달러 환율(KRW per 1 USD) 조회.
+ * 네이버 m.stock 우선(환율·변동·시각), 실패 시 investing → open.er-api.
+ * @returns {Promise<{ rate: number|null, source: string|null, changeAmount?: number, changePercent?: number, exchangeTimeText?: string, exchangeIsRealtime?: boolean }>}
+ */
+export async function fetchExchangeRate() {
+  const fromNaver = await fetchExchangeRateFromNaver();
+  if (fromNaver != null) {
+    return {
+      rate: fromNaver.rate,
+      source: 'naver',
+      changeAmount: fromNaver.changeAmount,
+      changePercent: fromNaver.changePercent,
+      exchangeTimeText: fromNaver.timeText,
+      exchangeIsRealtime: fromNaver.isRealtime,
+    };
+  }
+  const fromInvesting = await fetchExchangeRateFromInvesting();
+  if (fromInvesting != null) return { rate: fromInvesting, source: 'investing.com' };
+  try {
+    const res = await fetchWithTimeout(RATE_API);
+    if (!res.ok) return { rate: null, source: null };
+    const data = await res.json();
+    const krw = data?.rates?.KRW ?? null;
+    return { rate: krw, source: krw != null ? 'open.er-api' : null };
+  } catch {
+    return { rate: null, source: null };
   }
 }
 
@@ -355,7 +436,7 @@ function calculateMA(prices, period) {
  * - 그 외 → 관망
  * @param {number} current - 현재 1g 가격
  * @param {number} ma5 - 5일 이동평균
- * @param {number} ma20 - 20일(또는 7일) 이동평균
+ * @param {number} ma20 - 20일(또는 10일) 이동평균
  * @returns {'buy'|'hold'|'sell'}
  */
 function getRecommendation(current, ma5, ma20) {
@@ -390,12 +471,12 @@ function predictNext(prices, dxyEffect = 0) {
 /**
  * 대시보드용 시세 데이터 한 번에 생성.
  *
- * 1) 병렬 수집: 국제금(GCcv1), 국내금(M04020000), 환율(open.er-api), 국내/국제 일별 시세
- * 2) 현재가: 국내 1g는 일별 API 마지막 종가 우선, 없으면 크롤링·폴백 계산
- * 3) 함축 프리미엄: (국내가/스팟원화)-1, -5%~25% 클램프
- * 4) 7일 히스토리, 전일대비, MA5/MA20(7일이면 7일 이평), 추천(buy/hold/sell), 내일 예상가·예측 시계열
+ * 1) 병렬 수집: 국제금(GCcv1), 국내금(M04020000), 환율(네이버→investing→open.er-api), 국내/국제 일별 시세
+ * 2) 현재가: 국내 1g = 일별 API 마지막 종가 우선, 없으면 크롤링·폴백 계산
+ * 3) 함축 프리미엄: (국내가/스팟원화)−1, −5%~25% 클램프
+ * 4) 7일 히스토리, 전일대비, MA5/MA20, 추천(buy/hold/sell), 내일 예상가(predictNext), 예측 시계열(MA5 스무딩)
  *
- * @returns {Promise<Object>} currentPrice, historicalPrices, priceChange, ma5, ma20, recommendation, predictedPrice, predictedSeries, source 등
+ * @returns {Promise<Object>} currentPrice(환율 상세 포함), historicalPrices, priceChange, ma5, ma20, recommendation, predictedPrice, predictedSeries, source
  */
 /** ms 후에 resolve하는 Promise (네이버 요청 스태거링용) */
 function delay(ms) {
@@ -412,13 +493,15 @@ export async function buildMarketData() {
   const pDom = delay(400).then(() => fetchNaverDomesticGold());
   const pDomDaily = delay(800).then(() => fetchNaverDomesticGoldDailyPrices());
   const pIntlDaily = delay(1200).then(() => fetchNaverInternationalGoldDailyPrices());
-  const [naverInternational, naverDomestic, krwPerUsd, dailyQuote, internationalDaily] = await Promise.all([
+  const [naverInternational, naverDomestic, rateResult, dailyQuote, internationalDaily] = await Promise.all([
     pIntl,
     pDom,
     pRate,
     pDomDaily,
     pIntlDaily,
   ]);
+  const krwPerUsd = rateResult?.rate ?? null;
+  const exchangeRateSource = rateResult?.source ?? null;
   const dailyQuoteSource = dailyQuote != null && dailyQuote.length >= 2 ? 'naver(m.stock 일별시세 front-api)' : null;
   // 국제금 일별: 날짜 → USD/oz 맵 (국내 일별과 날짜 매칭용)
   const internationalByUsDate = Object.create(null);
@@ -445,7 +528,7 @@ export async function buildMarketData() {
       ? Math.max(-0.05, Math.min(0.25, domesticPrice1g / spotPricePerGramKRW - 1))
       : DOMESTIC_PREMIUM_DEFAULT;
 
-  // 4) 7일 히스토리: 일별 API 있으면 사용, 없으면 가짜 7일 생성
+  // 4) 10일 히스토리: 일별 API 있으면 사용, 없으면 가짜 10일 생성
   let historicalPrices = [];
   if (dailyQuote != null && dailyQuote.length >= 2) {
     historicalPrices = dailyQuote.map((row) => {
@@ -469,7 +552,7 @@ export async function buildMarketData() {
   if (historicalPrices.length < 2) {
     const basePrice = prev1g != null ? prev1g : domesticPrice1g;
     historicalPrices = [];
-    for (let i = 6; i >= 0; i--) {
+    for (let i = 9; i >= 0; i--) {
       const d = new Date(now);
       d.setDate(d.getDate() - i);
       const dateStr = d.toISOString().split('T')[0];
@@ -495,6 +578,10 @@ export async function buildMarketData() {
     domesticPremium,
     domesticPrice1g,
     domesticPrice375g: Math.round(domesticPrice1g * 3.75),
+    ...(rateResult?.changeAmount != null && { exchangeChangeAmount: rateResult.changeAmount }),
+    ...(rateResult?.changePercent != null && { exchangeChangePercent: rateResult.changePercent }),
+    ...(rateResult?.exchangeTimeText != null && rateResult.exchangeTimeText !== '' && { exchangeTimeText: rateResult.exchangeTimeText }),
+    ...(rateResult?.exchangeIsRealtime != null && { exchangeIsRealtime: rateResult.exchangeIsRealtime }),
   };
 
   const prices1g = historicalPrices.map((p) => p.domesticPrice1g);
@@ -505,7 +592,7 @@ export async function buildMarketData() {
     : 0;
 
   const ma5 = calculateMA(prices1g, 5);
-  const ma20 = calculateMA(prices1g, Math.min(7, prices1g.length));
+  const ma20 = calculateMA(prices1g, Math.min(10, prices1g.length));
   const recommendation = getRecommendation(currentPrice.domesticPrice1g, ma5, ma20);
   const { predictedPrice, changePercent: predictedChangePercent } = predictNext(prices1g, -0.0002);
   const predictedPrice375g = Math.round(predictedPrice * 3.75);
@@ -530,7 +617,7 @@ export async function buildMarketData() {
     predictedSeries,
     source: {
       goldPrice: naverInternational != null ? 'naver(국제금 GCcv1)' : 'default',
-      exchangeRate: krwPerUsd != null ? 'open.er-api' : 'default',
+      exchangeRate: exchangeRateSource ?? (krwPerUsd != null ? 'open.er-api' : 'default'),
       history: dailyQuoteSource ?? (prev1g != null ? 'naver(전일·현재가)' : 'naver(현재가)'),
       domesticOverride: naverDomestic != null ? 'naver(국내금 M04020000)' : undefined,
     },
