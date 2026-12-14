@@ -472,7 +472,7 @@ function predictNext(prices, dxyEffect = 0) {
  * 대시보드용 시세 데이터 한 번에 생성.
  *
  * 1) 병렬 수집: 국제금(GCcv1), 국내금(M04020000), 환율(네이버→investing→open.er-api), 국내/국제 일별 시세
- * 2) 현재가: 국내 1g = 일별 API 마지막 종가 우선, 없으면 크롤링·폴백 계산
+ * 2) 현재가: 국내 1g = 네이버 현재가 우선, 없으면 일별 종가·국제금 환산값
  * 3) 함축 프리미엄: (국내가/스팟원화)−1, −5%~25% 클램프
  * 4) 10일 히스토리, 전일대비, MA5/MA20, 추천(buy/hold/sell), 내일 예상가(predictNext), 예측 시계열(MA5 스무딩)
  *
@@ -509,14 +509,21 @@ export async function buildMarketData() {
     for (const row of internationalDaily) internationalByUsDate[row.date] = row.priceUsdOz;
   }
 
-  const xauUsd = naverInternational != null ? Number(naverInternational) : 2650;
-  const krw = krwPerUsd != null ? Number(krwPerUsd) : 1468;
+  const latestInternationalDaily = internationalDaily?.[internationalDaily.length - 1]?.priceUsdOz;
+  const xauUsd = Number(naverInternational ?? latestInternationalDaily);
+  const krw = krwPerUsd != null ? Number(krwPerUsd) : NaN;
+  if (!Number.isFinite(xauUsd) || !Number.isFinite(krw)) {
+    throw new Error('국제 금 시세 또는 원/달러 환율을 가져오지 못했습니다');
+  }
 
-  // 2) 현재 국내 1g: 일별 API 마지막 종가 우선, 없으면 크롤링·폴백 계산 (상단·차트·전일대비 통일)
+  // 2) 현재 국내 1g: 크롤링 현재가를 우선 사용해 일중 변동을 반영한다.
   let domesticPrice1g =
-    dailyQuote != null && dailyQuote.length >= 1
-      ? dailyQuote[dailyQuote.length - 1].price1g
-      : naverDomestic?.price1g;
+    naverDomestic?.price1g ?? dailyQuote?.[dailyQuote.length - 1]?.price1g;
+  const domesticPriceSource = naverDomestic != null
+    ? 'naver(current)'
+    : dailyQuote != null
+      ? 'naver(daily-close)'
+      : 'calculated';
   if (domesticPrice1g == null) domesticPrice1g = Math.round((xauUsd / OUNCE_TO_GRAM) * krw * (1 + DOMESTIC_PREMIUM_DEFAULT));
   domesticPrice1g = Number(domesticPrice1g);
   const prev1g = naverDomestic?.prev1g;
@@ -616,10 +623,14 @@ export async function buildMarketData() {
     predictedChangePercent,
     predictedSeries,
     source: {
-      goldPrice: naverInternational != null ? 'naver(국제금 GCcv1)' : 'default',
+      goldPrice: naverInternational != null
+        ? 'naver(국제금 GCcv1)'
+        : latestInternationalDaily != null
+          ? 'naver(국제금 일별 종가)'
+          : 'default',
       exchangeRate: exchangeRateSource ?? (krwPerUsd != null ? 'open.er-api' : 'default'),
-      history: dailyQuoteSource ?? (prev1g != null ? 'naver(전일·현재가)' : 'naver(현재가)'),
-      domesticOverride: naverDomestic != null ? 'naver(국내금 M04020000)' : undefined,
+      history: dailyQuoteSource ? 'actual' : 'simulated',
+      domesticPrice: domesticPriceSource,
     },
   };
 }

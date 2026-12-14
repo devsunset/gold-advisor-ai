@@ -2,7 +2,7 @@
  * 백엔드 시세 API 호출 모듈
  *
  * - getMarketData(): GET /api/market → MarketData 반환 (실패 시 null)
- * - 타임아웃 5초(AbortController), domesticPrice375g 등 normalizeMarketData로 보정
+ * - 타임아웃 20초(외부 시세 수집 대기), domesticPrice375g 등 normalizeMarketData로 보정
  * - API_BASE: DEV → http://127.0.0.1:9443, 그 외 → VITE_API_URL 또는 sunsetserver.mooo.com:9443
  *
  * @module src/lib/api
@@ -15,7 +15,7 @@ const API_BASE =
     ? 'http://127.0.0.1:9443'
     : (import.meta.env.VITE_API_URL ?? 'https://sunsetserver.mooo.com:9443');
 /** 요청 타임아웃(ms). 초과 시 요청 중단 후 null 반환 */
-const TIMEOUT_MS = 5000;
+const TIMEOUT_MS = 30_000;
 
 /**
  * GET /api/market 호출하여 시세·추천·예상가 전체 조회.
@@ -27,7 +27,7 @@ export async function getMarketData(): Promise<MarketData | null> {
   const controller = new AbortController();
   const id = setTimeout(() => controller.abort(), TIMEOUT_MS);
   try {
-    const res = await fetch(`${API_BASE}/api/market`, { signal: controller.signal });
+    const res = await fetch(`${API_BASE}/api/market`, { signal: controller.signal, cache: 'no-store' });
     clearTimeout(id);
     if (!res.ok) return null;
     const raw = await res.json();
@@ -49,7 +49,7 @@ interface PriceLike {
 interface MarketDataRaw {
   currentPrice?: PriceLike;
   historicalPrices?: PriceLike[];
-  source?: { goldPrice?: string; exchangeRate?: string; history?: string; domesticOverride?: string };
+  source?: { goldPrice?: string; exchangeRate?: string; history?: string; domesticPrice?: string };
   predictedPrice375g?: number;
   predictedSeries?: (number | null)[];
   [key: string]: unknown;

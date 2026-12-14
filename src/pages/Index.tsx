@@ -3,7 +3,7 @@
  * - 시세는 API 연동만 사용 (실패 시 오류·재시도 안내)
  * - 1g 기준 시세 카드, 10일 차트, AI 추천, 시장 지표 표시
  */
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { AlertCircle, Coins, RefreshCw } from 'lucide-react';
 import { Header } from '@/components/Header';
 import { PriceCard } from '@/components/PriceCard';
@@ -16,39 +16,35 @@ import { MarketData } from '@/lib/goldCalculations';
 
 /**
  * 메인 페이지 컴포넌트.
- * - 마운트 시 loadData() 1회 호출, 이후 5초마다 loadData(true) 백그라운드 갱신.
+ * - 마운트 시 loadData() 1회 호출, 이후 60초마다 loadData(true) 백그라운드 갱신.
  * - loadData(silent): silent=true면 로딩 스피너 없이 갱신(주기 갱신용).
  */
 const Index = () => {
   const [marketData, setMarketData] = useState<MarketData | null>(null);
   const [lastUpdated, setLastUpdated] = useState<string>('');
   const [loading, setLoading] = useState(true);
-  const [usedFallback, setUsedFallback] = useState(false);
-  const [serverSource, setServerSource] = useState<{ goldPrice?: string; exchangeRate?: string; history?: string } | undefined>(undefined);
+  const [serverSource, setServerSource] = useState<MarketData['source']>();
+  const requestInFlight = useRef(false);
 
   /**
    * 시세 데이터 로드. API만 사용하며, 실패 시 null 유지 후 오류 화면 표시.
-   * @param silent - true면 로딩 스피너 없이 백그라운드 갱신 (5초 주기용)
+   * @param silent - true면 로딩 스피너 없이 백그라운드 갱신
    */
   const loadData = useCallback(async (silent = false) => {
+    if (requestInFlight.current) return;
+    requestInFlight.current = true;
     if (!silent) setLoading(true);
     try {
       const data = await getMarketData();
       if (data) {
         setMarketData(data);
-        setServerSource((data as any).source);
-        setUsedFallback(false);
-      } else {
-        setMarketData(null);
-        setServerSource(undefined);
-        setUsedFallback(false);
+        setServerSource(data.source);
+        setLastUpdated(new Date().toLocaleTimeString('ko-KR'));
       }
     } catch {
-      setMarketData(null);
-      setServerSource(undefined);
-      setUsedFallback(false);
+      // Keep the last successful quote visible if a refresh temporarily fails.
     } finally {
-      setLastUpdated(new Date().toLocaleTimeString('ko-KR'));
+      requestInFlight.current = false;
       if (!silent) setLoading(false);
     }
   }, []);
@@ -57,9 +53,9 @@ const Index = () => {
     loadData();
   }, [loadData]);
 
-  /** 5초마다 시세 재요청 후 화면 다시 그리기 (백그라운드 갱신) */
+  /** 외부 시세 수집 주기에 맞춰 60초마다 백그라운드 갱신 */
   useEffect(() => {
-    const intervalMs = 5 * 1000;
+    const intervalMs = 60 * 1000;
     const id = setInterval(() => loadData(true), intervalMs);
     return () => clearInterval(id);
   }, [loadData]);
@@ -108,16 +104,18 @@ const Index = () => {
 
   const { currentPrice, priceChange, priceChangePercent, historicalPrices, ma5, ma20, recommendation, predictedPrice, predictedChangePercent } = marketData;
 
-  const isLiveData = !usedFallback && (serverSource?.goldPrice !== 'default' && serverSource?.exchangeRate !== 'default');
-  const sourceLabel = serverSource?.domesticOverride
-    ? '네이버·실시간 반영'
-    : isLiveData
-      ? '실시간 API'
-      : '참고용';
+  const sourceLabel = serverSource?.domesticPrice === 'naver(current)'
+    ? '네이버 현재가'
+    : serverSource?.domesticPrice === 'naver(daily-close)'
+      ? '일별 종가'
+      : '환산 추정값';
+  const hasFallbackPrice = serverSource?.goldPrice !== 'naver(국제금 GCcv1)'
+    || serverSource?.exchangeRate !== 'naver'
+    || serverSource?.domesticPrice !== 'naver(current)';
 
   return (
     <div className="min-h-screen bg-background">
-      <Header lastUpdated={lastUpdated} onRefresh={() => loadData()} isFallbackData={usedFallback || serverSource?.goldPrice === 'default' || serverSource?.exchangeRate === 'default' || serverSource?.history === 'simulated'} />
+      <Header lastUpdated={lastUpdated} onRefresh={() => loadData()} isFallbackData={hasFallbackPrice} />
 
       <main className="container mx-auto px-3 sm:px-4 py-5 sm:py-8 max-w-7xl">
         {/* 상단: 실제 시세 | 예측 시세 | AI 분석 리포트 | 이평선·현재가 4패널 (높이 동일, 1·2·4번 하단 여백) */}
@@ -180,6 +178,11 @@ const Index = () => {
             currentInternationalUsdOz={currentPrice.internationalPriceUsdOz}
             currentExchangeRate={currentPrice.exchangeRate}
           />
+          {serverSource?.history === 'simulated' && (
+            <p className="mt-2 text-xs text-amber-600 dark:text-amber-400">
+              과거 일별 시세를 가져오지 못해 차트에 참고용 추정 데이터를 표시하고 있습니다.
+            </p>
+          )}
         </section>
 
         {/* 하단: 시장 지표 */}

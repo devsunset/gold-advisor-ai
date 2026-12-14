@@ -48,8 +48,8 @@ export interface DataSourceInfo {
   goldPrice: 'default' | string;
   exchangeRate: 'default' | string;
   history: 'simulated' | 'actual' | string;
-  /** 국내 시세 네이버 등 실거래 반영 시 */
-  domesticOverride?: string;
+  /** naver(current), naver(daily-close), or calculated */
+  domesticPrice?: string;
 }
 
 /** 대시보드용 시세·추천·예상가 전체. GET /api/market 응답과 동일 구조 */

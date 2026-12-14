@@ -15,11 +15,71 @@
  */
 import fs from 'fs';
 import https from 'https';
+import { createBrotliDecompress } from 'zlib';
 import express from 'express';
 import cors from 'cors';
 import { buildMarketData } from './services/goldService.js';
 
 const DEFAULT_PORT = 9443;
+const JSON_BODY_LIMIT = 100 * 1024;
+
+function decompressBrotliJson(req, res, next) {
+  const encoding = (req.headers['content-encoding'] || '').trim().toLowerCase();
+  const contentType = req.headers['content-type'] || '';
+
+  if (encoding !== 'br' || !/^application\/(?:[\w.-]+\+)?json\b/i.test(contentType)) {
+    return next();
+  }
+
+  const decoder = createBrotliDecompress();
+  const chunks = [];
+  let size = 0;
+  let compressedSize = 0;
+  let failed = false;
+
+  const fail = (status, message) => {
+    if (failed) return;
+    failed = true;
+    req.unpipe(decoder);
+    decoder.destroy();
+    res.status(status).json({ error: message });
+  };
+
+  decoder.on('data', (chunk) => {
+    size += chunk.length;
+    if (size > JSON_BODY_LIMIT) {
+      fail(413, '요청 본문이 너무 큽니다');
+      return;
+    }
+    chunks.push(chunk);
+  });
+
+  decoder.on('error', () => fail(400, '잘못된 Brotli 압축 데이터입니다'));
+  decoder.on('end', () => {
+    if (failed) return;
+    try {
+      const text = Buffer.concat(chunks).toString('utf8');
+      const body = JSON.parse(text);
+      if (body === null || typeof body !== 'object') {
+        return fail(400, '잘못된 JSON 요청 본문입니다');
+      }
+      req.body = body;
+      req._body = true;
+      next();
+    } catch {
+      fail(400, '잘못된 JSON 요청 본문입니다');
+    }
+  });
+
+  req.on('data', (chunk) => {
+    compressedSize += chunk.length;
+    if (compressedSize > JSON_BODY_LIMIT) {
+      fail(413, '요청 본문이 너무 큽니다');
+    }
+  });
+
+  req.pipe(decoder);
+}
 
 function parseArgs() {
   const argv = process.argv.slice(2);
@@ -65,9 +125,11 @@ app.use(
     credentials: false,
   })
 );
-app.use(express.json());
+app.use(decompressBrotliJson);
+app.use(express.json({ limit: JSON_BODY_LIMIT }));
 
 app.get('/api/market', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
   try {
     const data = await buildMarketData();
     res.json(data);
